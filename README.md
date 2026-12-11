@@ -22,7 +22,7 @@ Search by keywords or title. Arguments: `query` (required), `year_from`, `year_t
 
 ### `get_work`
 
-One work by `id`: a DOI (`10.1145/3065386`), a doi.org link, an OpenAlex ID (`W2626778328`) or an arXiv ID (`1706.03762`, `arXiv:1706.03762v5`, old style `hep-th/9901001`). Returns title, up to 20 authors, year, venue, type, DOI, abstract (OpenAlex or Crossref, if there is one), citation count, open-access link, `references_count` and `retracted` if so. OpenAlex first, Crossref for DOIs OpenAlex does not know.
+One work by `id`: a DOI (`10.1145/3065386`), a doi.org link, an OpenAlex ID (`W2626778328`) or an arXiv ID (`1706.03762`, `arXiv:1706.03762v5`, old style `hep-th/9901001`). Returns title, up to 20 authors, year, venue, volume, issue, pages, type, DOI, abstract (OpenAlex or Crossref, if there is one), citation count, open-access link, `references_count` and `retracted` if so. OpenAlex first, Crossref for DOIs OpenAlex does not know.
 
 ### `bibtex_for_doi`
 
@@ -36,23 +36,43 @@ The entry comes from the registration agency (Crossref, DataCite for arXiv and Z
 
 ### `verify_reference`
 
-Arguments: `title`, `authors` (list of names in any common form: `Vaswani`, `Ashish Vaswani`, `Vaswani, Ashish`), `year`, `doi`; at least a title or a DOI. Result: `status` `exists` (a record matches), `similar` (a record resembles it, `mismatches` say what differs) or `not_found` (nothing close: invented, or not indexed), `confidence` (0..1), `best_match` and `mismatches`.
+Arguments: `title`, `authors` (list of names in any common form: `Vaswani`, `Ashish Vaswani`, `Vaswani, Ashish`), `year`, `doi`, and optionally `venue` (journal or proceedings), `pages`, `volume` and `issue`; at least a title or a DOI. Result: `status` `exists` (a record matches), `similar` (a record resembles it, or it is the work but details are cited wrongly; `mismatches` say what differs) or `not_found` (nothing close: invented, or not indexed), `confidence` (0..1), `best_match` (with venue, volume, issue and pages where the record has them) and `mismatches`. Each mismatch names the field, the given value and the record's value, e.g. `pages: given "1123--1134", the record says "4171-4186"`, so the reference can be corrected.
 
 How it decides: with a DOI, the DOI's record (Crossref, then OpenAlex, which also knows DataCite DOIs) is compared with the given title; a DOI of another work or an unregistered DOI is reported and the title is searched instead. Without a DOI, Crossref's bibliographic search (free) runs first, and OpenAlex' title search only if Crossref has no convincing match. OpenAlex joins search words with AND and has no fuzzy matching, so the title search ORs the title's significant words and leaves the tolerance to the comparison: titles are folded (case, accents, punctuation) and compared by edit distance and word overlap, a missing subtitle counts at least 0.9; authors by family name (with a typo allowed for names of five letters or more); years with one year of tolerance (preprint vs. print, also the print and online years Crossref gives). `exists` needs title similarity ≥ 0.9, at least half of the given authors and a year at most one off; `similar` title similarity ≥ 0.75 (or ≥ 0.5 with matching authors). Confidence weighs title 0.7, authors 0.2 and year 0.1 (missing parts are left out of the weighting).
+
+Once a record matches, the details are compared, but only where both the reference and the record have them (data missing in Crossref or OpenAlex is no mismatch): the venue against the record's journal or proceedings title and its other names (Crossref's short title and event, OpenAlex' source and the name as printed), leniently, so that different spellings of the same venue pass (case, punctuation, "Proceedings of the", ordinals, years, abbreviated words such as `Commun. ACM`, an acronym such as `ICML` for "International Conference on Machine Learning" or in parentheses as in `(NAACL-HLT)`; a match if the significant words of one name are all in the other); pages by first and last page (`--`, `–` and abbreviated last pages such as `4171–86` are understood; article numbers are not compared); volume and issue (BibTeX `number`) as numbers; a given DOI against the record's. A wrong venue, pages, volume or issue turns `exists` into `similar`. Preprints are explained rather than flagged: a reference that cites a preprint (arXiv, CoRR, bioRxiv, …) of a work whose published version was found gets a hint to cite the published version; a record that is itself the preprint does not confirm or refute venue and pages; a year one or two years before the published version's is explained as a possible preprint year.
 
 ```json
 {"title": "Imagenet clasification with deep convolutonal neural netwroks", "authors": ["Krizhevsky"], "year": 2017}
 ```
 
 ```json
-{"status": "exists", "confidence": 0.96, "best_match": {"title": "ImageNet classification with deep convolutional neural networks", "authors": ["Alex Krizhevsky", "Ilya Sutskever", "Geoffrey E. Hinton"], "year": 2017, "venue": "Communications of the ACM", "type": "journal-article", "doi": "10.1145/3065386", "cited_by": 33522, "url": "https://doi.org/10.1145/3065386", "source": "crossref"}, "mismatches": ["title: spelled slightly differently (similarity 0.94); the record says \"ImageNet classification with deep convolutional neural networks\""]}
+{"status": "exists", "confidence": 0.96, "best_match": {"title": "ImageNet classification with deep convolutional neural networks", "authors": ["Alex Krizhevsky", "Ilya Sutskever", "Geoffrey E. Hinton"], "year": 2017, "venue": "Communications of the ACM", "volume": "60", "issue": "6", "pages": "84-90", "type": "journal-article", "doi": "10.1145/3065386", "cited_by": 33522, "url": "https://doi.org/10.1145/3065386", "source": "crossref"}, "mismatches": ["title: spelled slightly differently (similarity 0.94); the record says \"ImageNet classification with deep convolutional neural networks\""]}
 ```
 
 `{"title": "Language Models are Few-Shot Lerners", "authors": ["Brown", "Mann"], "year": 2020}` (not in Crossref, only in OpenAlex) gives `exists` with confidence 0.98 and the record W3030163527 (DOI 10.48550/arxiv.2005.14165). An invented reference gives `{"status": "not_found", "confidence": 0.4, "note": "No record with a similar title was found in Crossref or OpenAlex. The reference may be invented, or it is not indexed (web pages, software, some books and theses)."}`.
 
 ### `check_bib`
 
-`{"bibtex": "<the .bib text>"}`: parses the entries (own parser: braces and parentheses, nested braces, quoted and bare values, `#` concatenation, `@string` macros and month names, `@comment` and `@preamble` skipped, broken entries reported with their line and skipped) and verifies each like `verify_reference` (its DOI if present, an arXiv `eprint` as its DataCite DOI, else title, authors and year), four at a time. Per entry: `key`, `status` (`exists`, `similar`, `not_found`, `unverifiable` without title and DOI, `skipped` when the call's time ran out, `error`), `confidence`, `mismatches`, `best_match` (`title`, `year`, `doi`) and a `note` (the record's DOI when the entry has none; for `@misc`, `@online`, `@software`, `@techreport` and the like, that `not_found` does not mean invented). Entries that are the same work (same DOI) get a `duplicate:` mismatch. `summary` counts the statuses, `parse_errors` lists broken entries, `not_checked_over_limit` what was beyond `CHECK_BIB_MAX_ENTRIES` (50). All entries of one call share `CHECK_BIB_TIMEOUT` (50 s); the text is limited to 512 KiB.
+`{"bibtex": "<the .bib text>"}`: parses the entries (own parser: braces and parentheses, nested braces, quoted and bare values, `#` concatenation, `@string` macros and month names, `@comment` and `@preamble` skipped, broken entries reported with their line and skipped) and verifies each like `verify_reference` (its DOI if present, an arXiv `eprint` as its DataCite DOI, else title, authors and year; then `journal`/`journaltitle`/`booktitle`, `pages`, `volume` and `number` against the record), four at a time. Per entry: `key`, `status` (`exists`, `similar`, `not_found`, `unverifiable` without title and DOI, `skipped` when the call's time ran out, `error`), `confidence`, `mismatches`, `best_match` (`title`, `year`, `venue`, `volume`, `issue`, `pages`, `doi`) and a `note` (the record's DOI when the entry has none; for `@misc`, `@online`, `@software`, `@techreport` and the like, that `not_found` does not mean invented). Entries that are the same work (same DOI) get a `duplicate:` mismatch. `summary` counts the statuses, `parse_errors` lists broken entries, `not_checked_over_limit` what was beyond `CHECK_BIB_MAX_ENTRIES` (50). All entries of one call share `CHECK_BIB_TIMEOUT` (50 s); the text is limited to 512 KiB.
+
+For example, this entry (BERT appeared at NAACL-HLT 2019, pages 4171–4186)
+
+```bibtex
+@inproceedings{devlin2018,
+  author    = {Jacob Devlin and Ming-Wei Chang and Kenton Lee and Kristina Toutanova},
+  title     = {{BERT}: Pre-training of Deep Bidirectional Transformers for Language Understanding},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning (ICML)},
+  year      = {2018},
+  pages     = {1123--1134}
+}
+```
+
+gives
+
+```json
+{"key": "devlin2018", "status": "similar", "confidence": 0.97, "mismatches": ["year: given 2018, the record says 2019; if 2018 is the year of a preprint or an online-first version, the published version is from 2019: cite it with 2019 (and its venue and pages) or the preprint as such", "venue: given \"Proceedings of the 35th International Conference on Machine Learning (ICML)\", the record says \"Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers)\"", "pages: given \"1123--1134\", the record says \"4171-4186\""], "best_match": {"title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding", "year": 2019, "venue": "Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers)", "pages": "4171-4186", "doi": "10.18653/v1/n19-1423"}, "note": "The work exists, but the reference's details differ from the record; correct them as the mismatches say."}
+```
 
 ### `get_citations` and `get_references`
 

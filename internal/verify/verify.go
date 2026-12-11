@@ -1,4 +1,4 @@
-// Package verify checks whether a reference exists: by DOI if it has one, otherwise by a bibliographic search in Crossref (free) and, only if that finds no convincing match, OpenAlex. Titles are compared tolerantly (case, accents, punctuation, small typos, a missing subtitle), authors by family name, years with a tolerance of one (preprint and print).
+// Package verify checks whether a reference exists: by DOI if it has one, otherwise by a bibliographic search in Crossref (free) and, only if that finds no convincing match, OpenAlex. Titles are compared tolerantly (case, accents, punctuation, small typos, a missing subtitle), authors by family name, years with a tolerance of one (preprint and print). Once a record matches, venue, pages, volume, issue and DOI are compared with the reference where both have them.
 package verify
 
 import (
@@ -27,6 +27,11 @@ type Reference struct {
 	Authors []string
 	Year    int
 	DOI     string
+	// Venue is the journal, proceedings (booktitle) or conference; Pages, Volume and Issue as cited. Optional: they are compared only when the record has them too.
+	Venue  string
+	Pages  string
+	Volume string
+	Issue  string
 }
 
 // Result is the verdict on one reference.
@@ -115,9 +120,8 @@ func abs(n int) int {
 	return n
 }
 
-// mismatches explains what differs, for the record of s.
-func (s scored) mismatches(ref Reference) []string {
-	var out []string
+// mismatches explains what differs, for the record of s; serious is true when a detail (venue, pages, volume, issue) is wrong, beyond what identifies the work.
+func (s scored) mismatches(ref Reference) (out []string, serious bool) {
 	if ref.Title != "" && s.title < 0.98 {
 		if s.title >= 0.9 {
 			out = append(out, fmt.Sprintf("title: spelled slightly differently (similarity %.2f); the record says %q", s.title, s.w.Title))
@@ -129,17 +133,29 @@ func (s scored) mismatches(ref Reference) []string {
 		out = append(out, "authors: not among the record's authors: "+strings.Join(s.missing, ", "))
 	}
 	if s.yearDiff > 0 {
-		out = append(out, fmt.Sprintf("year: given %d, the record says %d", ref.Year, s.w.Year))
+		out = append(out, yearMismatch(ref, s.w))
+	}
+	if s.status != NotFound {
+		d, ser := detailMismatches(ref, s.w)
+		out = append(out, d...)
+		serious = ser
 	}
 	if s.w.Retracted {
 		out = append(out, "retracted: the work was retracted")
 	}
-	return out
+	return out, serious
 }
 
 func (s scored) result(ref Reference) Result {
 	w := s.w.Compact(5)
-	return Result{Status: s.status, Confidence: s.confidence, Match: &w, Mismatches: s.mismatches(ref)}
+	res := Result{Status: s.status, Confidence: s.confidence, Match: &w}
+	var serious bool
+	res.Mismatches, serious = s.mismatches(ref)
+	if serious && res.Status == Exists {
+		res.Status = Similar
+		res.Note = "The work exists, but the reference's details differ from the record; correct them as the mismatches say."
+	}
+	return res
 }
 
 func familiesOf(authors []string) []string {
@@ -250,6 +266,14 @@ func (v *Verifier) Verify(ctx context.Context, ref Reference) (Result, error) {
 		if res.Status == NotFound {
 			res.Note = "The closest record differs too much to be the same work."
 		}
+	}
+	found := res.Match != nil && res.Match.DOI != "" && res.Status != NotFound
+	if len(doiProblems) > 0 && found {
+		doiProblems[len(doiProblems)-1] += "; the matching record's DOI is " + res.Match.DOI
+	}
+	if refDOI := sources.NormalizeDOI(ref.DOI); refDOI != "" && len(doiProblems) == 0 && found && res.Match.DOI != refDOI {
+		// The DOI could not be looked up (a source failed), and the title search found the work under another DOI.
+		doiProblems = append(doiProblems, fmt.Sprintf("doi: given %s, the record says %s", refDOI, res.Match.DOI))
 	}
 	if len(doiProblems) > 0 {
 		res.Mismatches = append(doiProblems, res.Mismatches...)

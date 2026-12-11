@@ -41,13 +41,21 @@ type crWork struct {
 	PublishedPrint  *crDate  `json:"published-print"`
 	PublishedOnline *crDate  `json:"published-online"`
 	ContainerTitle  []string `json:"container-title"`
-	Type            string   `json:"type"`
-	ReferencedBy    int      `json:"is-referenced-by-count"`
-	Abstract        string   `json:"abstract"`
-	URL             string   `json:"URL"`
+	ShortContainer  []string `json:"short-container-title"`
+	Event           *struct {
+		Name    string `json:"name"`
+		Acronym string `json:"acronym"`
+	} `json:"event"`
+	Volume       string `json:"volume"`
+	Issue        string `json:"issue"`
+	Page         string `json:"page"`
+	Type         string `json:"type"`
+	ReferencedBy int    `json:"is-referenced-by-count"`
+	Abstract     string `json:"abstract"`
+	URL          string `json:"URL"`
 }
 
-const crSelect = "DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,is-referenced-by-count,URL"
+const crSelect = "DOI,title,subtitle,author,issued,published-print,published-online,container-title,short-container-title,event,volume,issue,page,type,is-referenced-by-count,URL"
 
 func (w crWork) work() Work {
 	out := Work{DOI: NormalizeDOI(w.DOI), Type: w.Type, CitedBy: intp(w.ReferencedBy), Source: "crossref"}
@@ -81,7 +89,21 @@ func (w crWork) work() Work {
 	}
 	if len(w.ContainerTitle) > 0 {
 		out.Venue = cleanText(w.ContainerTitle[0])
+		for _, t := range w.ContainerTitle[1:] {
+			out.VenueNames = append(out.VenueNames, cleanText(t))
+		}
 	}
+	for _, t := range w.ShortContainer {
+		out.VenueNames = append(out.VenueNames, cleanText(t))
+	}
+	if e := w.Event; e != nil {
+		for _, t := range []string{e.Name, e.Acronym} {
+			if t = cleanText(t); t != "" && t != out.Venue {
+				out.VenueNames = append(out.VenueNames, t)
+			}
+		}
+	}
+	out.Volume, out.Issue, out.Pages = cleanText(w.Volume), cleanText(w.Issue), cleanText(w.Page)
 	if w.Abstract != "" {
 		out.Abstract = truncate(strings.TrimPrefix(cleanText(w.Abstract), "Abstract "), 3000)
 	}

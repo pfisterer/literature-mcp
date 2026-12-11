@@ -254,3 +254,110 @@ func TestVerify_TypoOnlyInOpenAlex(t *testing.T) {
 		t.Errorf("got %+v %+v", res, res.Match)
 	}
 }
+
+const devlinWrong = `@inproceedings{devlin2018,
+  author    = {Jacob Devlin and Ming-Wei Chang and Kenton Lee and Kristina Toutanova},
+  title     = {{BERT}: Pre-training of Deep Bidirectional Transformers for Language Understanding},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning (ICML)},
+  year      = {2018},
+  pages     = {1123--1134}
+}`
+
+// BERT appeared at NAACL-HLT 2019, pages 4171-4186; the entry has the arXiv year, a wrong venue and wrong pages.
+func TestCheckBib_WrongVenueAndPages(t *testing.T) {
+	v, _ := newVerifier(t)
+	rep := v.CheckBib(context.Background(), devlinWrong, BibOptions{Timeout: 30 * time.Second})
+	if len(rep.Entries) != 1 {
+		t.Fatalf("report: %+v", rep)
+	}
+	e := rep.Entries[0]
+	if e.Status != Similar || e.Match == nil || e.Match.DOI != "10.18653/v1/n19-1423" || e.Match.Pages != "4171-4186" || !strings.Contains(e.Match.Venue, "North American Chapter") {
+		t.Fatalf("entry: %+v %+v", e, e.Match)
+	}
+	joined := strings.Join(e.Mismatches, "\n")
+	for _, want := range []string{
+		"year: given 2018, the record says 2019; if 2018 is the year of a preprint",
+		`venue: given "Proceedings of the 35th International Conference on Machine Learning (ICML)", the record says "Proceedings of the 2019 Conference of the North American Chapter`,
+		`pages: given "1123--1134", the record says "4171-4186"`,
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in\n%s", want, joined)
+		}
+	}
+	if len(e.Mismatches) != 3 {
+		t.Errorf("mismatches: %v", e.Mismatches)
+	}
+}
+
+func TestVerify_CorrectVenueAndPages(t *testing.T) {
+	v, _ := newVerifier(t)
+	res, err := v.Verify(context.Background(), Reference{
+		Title:   "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+		Authors: []string{"Devlin", "Chang", "Lee", "Toutanova"},
+		Year:    2019,
+		Venue:   "Proceedings of NAACL-HLT 2019",
+		Pages:   "4171–86",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != Exists || len(res.Mismatches) != 0 || res.Match == nil || res.Match.DOI != "10.18653/v1/n19-1423" {
+		t.Errorf("got %+v %+v", res, res.Match)
+	}
+}
+
+func TestDetailMismatches(t *testing.T) {
+	journal := sources.Work{Title: "Deep learning", Year: 2015, Venue: "Nature", Volume: "521", Issue: "7553", Pages: "436-444", Type: "journal-article"}
+	cases := []struct {
+		name    string
+		ref     Reference
+		w       sources.Work
+		want    []string
+		serious bool
+	}{
+		{"all agree", Reference{Venue: "Nature", Volume: "521", Issue: "7553", Pages: "436--444"}, journal, nil, false},
+		{"abbreviated last page", Reference{Pages: "436–44"}, journal, nil, false},
+		{"first page only", Reference{Pages: "436"}, journal, nil, false},
+		{"wrong volume and issue", Reference{Volume: "520", Issue: "7552"}, journal, []string{`volume: given "520", the record says "521"`, `issue (number): given "7552", the record says "7553"`}, true},
+		{"wrong pages", Reference{Pages: "pp. 1-9"}, journal, []string{`pages: given "pp. 1-9", the record says "436-444"`}, true},
+		{"wrong venue", Reference{Venue: "Science"}, journal, []string{`venue: given "Science", the record says "Nature"`}, true},
+		{"record lacks the fields", Reference{Venue: "Science", Pages: "1-9", Volume: "3"}, sources.Work{Title: "x"}, nil, false},
+		{"article number", Reference{Pages: "Article 12"}, journal, nil, false},
+		{"record is the preprint", Reference{Venue: "ICML", Pages: "1-9"}, sources.Work{Venue: "arXiv (Cornell University)", Type: "preprint", DOI: "10.48550/arxiv.1810.04805"}, nil, false},
+		{"reference cites the preprint", Reference{Venue: "arXiv preprint arXiv:1810.04805"}, sources.Work{Venue: "NAACL", Pages: "4171-4186", Type: "proceedings-article"}, []string{`venue: the reference cites a preprint ("arXiv preprint arXiv:1810.04805"), the record is the published version in "NAACL", pages 4171-4186; cite the published version if possible`}, false},
+		{"other name of the venue", Reference{Venue: "Commun. ACM"}, sources.Work{Venue: "Communications of the ACM", VenueNames: []string{"Commun. ACM"}}, nil, false},
+	}
+	for _, c := range cases {
+		got, serious := detailMismatches(c.ref, c.w)
+		if strings.Join(got, "|") != strings.Join(c.want, "|") || serious != c.serious {
+			t.Errorf("%s: got %q (serious %v), want %q (%v)", c.name, got, serious, c.want, c.serious)
+		}
+	}
+}
+
+func TestYearMismatch(t *testing.T) {
+	pub := sources.Work{Year: 2019, Type: "proceedings-article"}
+	if m := yearMismatch(Reference{Year: 2018}, pub); !strings.Contains(m, "if 2018 is the year of a preprint") {
+		t.Errorf("published, earlier year: %s", m)
+	}
+	pub.ArxivID = "1810.04805"
+	if m := yearMismatch(Reference{Year: 2018}, pub); !strings.Contains(m, "arXiv preprint 1810.04805") {
+		t.Errorf("published with arXiv ID: %s", m)
+	}
+	if m := yearMismatch(Reference{Year: 2019}, sources.Work{Year: 2018, Type: "preprint"}); !strings.Contains(m, "the record is the preprint") {
+		t.Errorf("preprint, later year: %s", m)
+	}
+	if m := yearMismatch(Reference{Year: 2010}, pub); m != "year: given 2010, the record says 2019" {
+		t.Errorf("far off: %s", m)
+	}
+}
+
+func TestReferenceOf_Details(t *testing.T) {
+	es, _ := parse(`@article{x, title={Deep learning}, journal={Nature}, volume={521}, number={7553}, pages={436--444}, year=2015}` + devlinWrong)
+	if r := ReferenceOf(es[0]); r.Venue != "Nature" || r.Volume != "521" || r.Issue != "7553" || r.Pages != "436--444" {
+		t.Errorf("article: %+v", r)
+	}
+	if r := ReferenceOf(es[1]); r.Venue != "Proceedings of the 35th International Conference on Machine Learning (ICML)" || r.Pages != "1123--1134" {
+		t.Errorf("inproceedings: %+v", r)
+	}
+}

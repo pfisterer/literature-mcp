@@ -30,9 +30,13 @@ type BibOptions struct {
 
 // EntryMatch is the short form of the matching record.
 type EntryMatch struct {
-	Title string `json:"title"`
-	Year  int    `json:"year,omitempty"`
-	DOI   string `json:"doi,omitempty"`
+	Title  string `json:"title"`
+	Year   int    `json:"year,omitempty"`
+	Venue  string `json:"venue,omitempty"`
+	Volume string `json:"volume,omitempty"`
+	Issue  string `json:"issue,omitempty"`
+	Pages  string `json:"pages,omitempty"`
+	DOI    string `json:"doi,omitempty"`
 }
 
 // EntryResult is the verdict on one entry.
@@ -56,7 +60,7 @@ type BibReport struct {
 // nonScholarly are entry types that are often not in bibliographic databases.
 var nonScholarly = map[string]bool{"online": true, "www": true, "electronic": true, "webpage": true, "software": true, "misc": true, "manual": true, "unpublished": true, "techreport": true, "dataset": true}
 
-// ReferenceOf reads title, authors, year and DOI from an entry (an arXiv eprint gives its DOI).
+// ReferenceOf reads title, authors, year, DOI, venue (journal or booktitle), pages, volume and number from an entry (an arXiv eprint gives its DOI).
 func ReferenceOf(e bibtex.Entry) Reference {
 	ref := Reference{Title: bibtex.Plain(e.Get("title"))}
 	for _, a := range bibtex.Authors(e.Get("author")) {
@@ -73,6 +77,20 @@ func ReferenceOf(e bibtex.Entry) Reference {
 	}
 	if len(year) >= 4 {
 		ref.Year, _ = strconv.Atoi(year[:4])
+	}
+	for _, f := range []string{"journal", "journaltitle", "booktitle"} {
+		if v := bibtex.Plain(e.Get(f)); v != "" {
+			ref.Venue = v
+			break
+		}
+	}
+	// As written in the entry ("1123--1134"), so a mismatch quotes the entry.
+	raw := func(f string) string {
+		return strings.TrimSpace(strings.NewReplacer("{", "", "}", "").Replace(e.Get(f)))
+	}
+	ref.Pages, ref.Volume, ref.Issue = raw("pages"), raw("volume"), raw("number")
+	if ref.Issue == "" {
+		ref.Issue = raw("issue")
 	}
 	ref.DOI = sources.NormalizeDOI(e.Get("doi"))
 	if ref.DOI == "" {
@@ -147,7 +165,8 @@ func (v *Verifier) checkEntry(ctx context.Context, e bibtex.Entry) EntryResult {
 	}
 	out.Status, out.Confidence, out.Mismatches, out.Note = res.Status, res.Confidence, res.Mismatches, res.Note
 	if res.Match != nil {
-		out.Match = &EntryMatch{Title: res.Match.Title, Year: res.Match.Year, DOI: res.Match.DOI}
+		m := res.Match
+		out.Match = &EntryMatch{Title: m.Title, Year: m.Year, Venue: m.Venue, Volume: m.Volume, Issue: m.Issue, Pages: m.Pages, DOI: m.DOI}
 	}
 	if out.Status == NotFound && nonScholarly[e.Type] {
 		out.Note = "@" + e.Type + " entries (web pages, software, reports) are often not indexed; not_found here does not mean invented."

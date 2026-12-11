@@ -17,6 +17,9 @@ type Work struct {
 	Authors    []string `json:"authors,omitempty" jsonschema:"author names; the last entry is 'et al. (N authors)' when the list was shortened"`
 	Year       int      `json:"year,omitempty" jsonschema:"publication year"`
 	Venue      string   `json:"venue,omitempty" jsonschema:"journal, conference or repository"`
+	Volume     string   `json:"volume,omitempty" jsonschema:"volume of the journal or series"`
+	Issue      string   `json:"issue,omitempty" jsonschema:"issue (number) of the journal"`
+	Pages      string   `json:"pages,omitempty" jsonschema:"page range such as 4171-4186, or the first page"`
 	Type       string   `json:"type,omitempty" jsonschema:"kind of work, e.g. article, preprint, book-chapter"`
 	DOI        string   `json:"doi,omitempty" jsonschema:"DOI without https://doi.org/"`
 	OpenAlexID string   `json:"openalex_id,omitempty" jsonschema:"OpenAlex work ID such as W2626778328"`
@@ -30,6 +33,8 @@ type Work struct {
 
 	// Families are the authors' family names, folded, for matching.
 	Families []string `json:"-"`
+	// VenueNames are other names of the venue (abbreviation, conference name and acronym, the name as printed), for matching.
+	VenueNames []string `json:"-"`
 	// Years are other years the record gives (print and online publication), for matching.
 	Years []int `json:"-"`
 	// References are the OpenAlex IDs of the works this one cites (OpenAlex only), ReferencesCount their number.
@@ -54,6 +59,18 @@ func ShortAuthors(a []string, max int) []string {
 }
 
 func intp(n int) *int { return &n }
+
+// pageRange joins a first and a last page as "first-last"; either may be empty.
+func pageRange(first, last string) string {
+	first, last = strings.TrimSpace(first), strings.TrimSpace(last)
+	switch {
+	case first == "":
+		return last
+	case last == "" || last == first:
+		return first
+	}
+	return first + "-" + last
+}
 
 // NormalizeDOI returns the DOI in s in lowercase without resolver prefix ("https://doi.org/10.1145/X" and "doi:10.1145/X" give "10.1145/x"), "" if s holds none.
 func NormalizeDOI(s string) string {

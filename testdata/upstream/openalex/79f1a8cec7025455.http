@@ -1,0 +1,2 @@
+404 openalex/works/doi:10.9999/does.not.exist.4711?select=id%2Cdoi%2Cdisplay_name%2Cpublication_year%2Ctype%2Cauthorships%2Cprimary_location%2Ccited_by_count%2Copen_access%2Cbest_oa_location%2Cids%2Cis_retracted%2Cbiblio%2Cabstract_inverted_index%2Creferenced_works%2Creferenced_works_count
+{"error": "Not Found", "message": "Work doi:10.9999/does.not.exist.4711 not found"}

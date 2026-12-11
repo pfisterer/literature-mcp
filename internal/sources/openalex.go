@@ -38,7 +38,7 @@ type SearchQuery struct {
 	Limit          int
 }
 
-const oaSelect = "id,doi,display_name,publication_year,type,authorships,primary_location,cited_by_count,open_access,best_oa_location,ids,is_retracted"
+const oaSelect = "id,doi,display_name,publication_year,type,authorships,primary_location,cited_by_count,open_access,best_oa_location,ids,is_retracted,biblio"
 
 type oaWork struct {
 	ID              string  `json:"id"`
@@ -62,7 +62,13 @@ type oaWork struct {
 	IDs struct {
 		Arxiv string `json:"arxiv"`
 	} `json:"ids"`
-	IsRetracted           bool             `json:"is_retracted"`
+	IsRetracted bool `json:"is_retracted"`
+	Biblio      struct {
+		Volume    *string `json:"volume"`
+		Issue     *string `json:"issue"`
+		FirstPage *string `json:"first_page"`
+		LastPage  *string `json:"last_page"`
+	} `json:"biblio"`
 	AbstractInvertedIndex map[string][]int `json:"abstract_inverted_index"`
 	ReferencedWorks       []string         `json:"referenced_works"`
 	ReferencedWorksCount  int              `json:"referenced_works_count"`
@@ -71,6 +77,7 @@ type oaWork struct {
 type oaLocation struct {
 	LandingPageURL *string `json:"landing_page_url"`
 	PDFURL         *string `json:"pdf_url"`
+	RawSourceName  *string `json:"raw_source_name"`
 	Source         *struct {
 		DisplayName string `json:"display_name"`
 	} `json:"source"`
@@ -113,9 +120,18 @@ func (w oaWork) work() Work {
 		}
 	}
 	out.Families = families(out.Authors)
+	out.Volume, out.Issue = cleanText(str(w.Biblio.Volume)), cleanText(str(w.Biblio.Issue))
+	out.Pages = pageRange(cleanText(str(w.Biblio.FirstPage)), cleanText(str(w.Biblio.LastPage)))
 	if l := w.PrimaryLocation; l != nil {
 		if l.Source != nil {
 			out.Venue = l.Source.DisplayName
+		}
+		if raw := cleanText(str(l.RawSourceName)); raw != "" && raw != out.Venue {
+			if out.Venue == "" {
+				out.Venue = raw
+			} else {
+				out.VenueNames = append(out.VenueNames, raw)
+			}
 		}
 		out.URL = str(l.LandingPageURL)
 	}

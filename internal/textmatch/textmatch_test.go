@@ -73,3 +73,42 @@ func TestAuthorOverlap(t *testing.T) {
 		t.Errorf("short names must match exactly, got %.2f", share)
 	}
 }
+
+func TestVenueMatches(t *testing.T) {
+	naacl := "Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers)"
+	same := [][2]string{
+		{"Proceedings of the 35th International Conference on Machine Learning (ICML)", "International Conference on Machine Learning"},
+		{"ICML", "Proceedings of the 35th International Conference on Machine Learning"},
+		{"Proc. ICML 2018", "International Conference on Machine Learning"},
+		{"NAACL-HLT", naacl},
+		{"Proceedings of NAACL-HLT 2019", "Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT)"},
+		{"Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics", naacl},
+		{"Commun. ACM", "Communications of the ACM"},
+		{"J. Mach. Learn. Res.", "Journal of Machine Learning Research"},
+		{"IEEE Trans. Neural Netw.", "IEEE Transactions on Neural Networks"},
+		{"CVPR", "2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)"},
+		{"Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition", "2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)"},
+		{"NeurIPS", "Advances in Neural Information Processing Systems 30"},
+		{"arXiv preprint arXiv:1810.04805", "arXiv"},
+		{"Nature", "Nature"},
+		{"Proceedings", "Anything at all"},
+	}
+	for _, c := range same {
+		if !VenueMatches(c[0], c[1]) || !VenueMatches(c[1], c[0]) {
+			t.Errorf("should match: %q / %q", c[0], c[1])
+		}
+	}
+	differ := [][2]string{
+		{"Proceedings of the 35th International Conference on Machine Learning (ICML)", naacl},
+		{"ICML", naacl},
+		{"Nature", "Science"},
+		{"IEEE Transactions on Neural Networks", "IEEE Access"},
+		{"Communications of the ACM", "ACM Computing Surveys"},
+		{"CVPR", "International Conference on Machine Learning"},
+	}
+	for _, c := range differ {
+		if VenueMatches(c[0], c[1]) || VenueMatches(c[1], c[0]) {
+			t.Errorf("should differ: %q / %q", c[0], c[1])
+		}
+	}
+}

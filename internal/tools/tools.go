@@ -39,8 +39,8 @@ const instructions = `Tools for academic writing: find literature, look up works
 - search_literature: find works on a topic (OpenAlex; optionally arXiv or Semantic Scholar).
 - get_work: details and abstract of one work by DOI, OpenAlex ID or arXiv ID.
 - bibtex_for_doi: a BibTeX entry for a DOI.
-- verify_reference: check one reference (title, authors, year, DOI); status exists, similar or not_found.
-- check_bib: check every entry of a BibTeX file.
+- verify_reference: check one reference (title, authors, year, DOI, venue, pages, volume, issue); status exists, similar or not_found, with mismatches that give the given and the correct value.
+- check_bib: check every entry of a BibTeX file the same way.
 - get_citations / get_references: works citing a work / cited by a work.
 Never present a reference as real unless a tool found it.`
 
@@ -78,12 +78,12 @@ func NewServer(d Deps) *mcp.Server {
 	}, schema[doiIn](nil), t.bibtex)
 	addTool(t, s, &mcp.Tool{
 		Name:        "verify_reference",
-		Description: "Check whether a reference really exists (Crossref and OpenAlex). Give the title and, if known, authors, year and DOI. Returns status exists, similar (details differ, see mismatches) or not_found (likely invented or not indexed), the best matching record and a confidence. Tolerates small typos.",
+		Description: "Check whether a reference really exists and is cited correctly (Crossref and OpenAlex). Give the title and, if known, authors, year, DOI, venue (journal or booktitle), pages, volume and issue. Returns status exists, similar (details differ, see mismatches) or not_found (likely invented or not indexed), the best matching record and a confidence. Each mismatch names the field, the given value and the record's value (title, authors, year, venue, pages, volume, issue, DOI), so the reference can be corrected; a preprint cited instead of the published version is explained. Tolerates small typos and different spellings of the same venue; fields the record lacks are not compared.",
 		Annotations: readOnly("Verify reference"),
 	}, schema[verifyIn](nil), t.verifyRef)
 	addTool(t, s, &mcp.Tool{
 		Name:        "check_bib",
-		Description: fmt.Sprintf("Check every entry of a BibTeX text (e.g. a .bib file): each entry gets status exists, similar, not_found, unverifiable or skipped, with mismatches and the matching DOI. At most %d entries per call; split longer files.", d.Bib.MaxEntries),
+		Description: fmt.Sprintf("Check every entry of a BibTeX text (e.g. a .bib file): each entry gets status exists, similar, not_found, unverifiable or skipped, with mismatches and the matching record (title, year, venue, volume, issue, pages, DOI). Title, authors, year, DOI, journal/booktitle, pages, volume and number are compared with the record; each mismatch gives the entry's and the record's value, so the entry can be corrected. At most %d entries per call; split longer files.", d.Bib.MaxEntries),
 		Annotations: readOnly("Check BibTeX"),
 	}, schema[bibIn](nil), t.checkBib)
 	addTool(t, s, &mcp.Tool{
@@ -410,13 +410,17 @@ type verifyIn struct {
 	Authors []string `json:"authors,omitempty" jsonschema:"author names, one per item, e.g. ['Vaswani', 'Noam Shazeer']"`
 	Year    int      `json:"year,omitempty" jsonschema:"publication year"`
 	DOI     string   `json:"doi,omitempty" jsonschema:"DOI, if the reference has one"`
+	Venue   string   `json:"venue,omitempty" jsonschema:"journal or proceedings (BibTeX journal or booktitle), if cited; compared with the record's venue"`
+	Pages   string   `json:"pages,omitempty" jsonschema:"page range as cited, e.g. '4171--4186'; compared with the record's pages"`
+	Volume  string   `json:"volume,omitempty" jsonschema:"volume as cited; compared with the record's volume"`
+	Issue   string   `json:"issue,omitempty" jsonschema:"issue (BibTeX number) as cited; compared with the record's issue"`
 }
 
 func (t *toolset) verifyRef(ctx context.Context, in verifyIn) (verify.Result, error) {
-	if len(in.Title) > 1000 || len(in.Authors) > 100 {
+	if len(in.Title) > 1000 || len(in.Authors) > 100 || len(in.Venue) > 1000 || len(in.Pages) > 100 || len(in.Volume) > 100 || len(in.Issue) > 100 {
 		return verify.Result{}, errors.New("reference too long")
 	}
-	return t.d.Verifier.Verify(ctx, verify.Reference{Title: in.Title, Authors: in.Authors, Year: in.Year, DOI: in.DOI})
+	return t.d.Verifier.Verify(ctx, verify.Reference{Title: in.Title, Authors: in.Authors, Year: in.Year, DOI: in.DOI, Venue: in.Venue, Pages: in.Pages, Volume: in.Volume, Issue: in.Issue})
 }
 
 // --- check_bib
