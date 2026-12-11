@@ -1,0 +1,14 @@
+# Everything that is not secret; see the README for all variables and defaults.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: literature-mcp
+data:
+  # A functional address of the operators (never a person's): User-Agent and the polite pools of OpenAlex and Crossref.
+  CONTACT_EMAIL: "literature-mcp@example.org"
+  RATE_LIMIT_PER_MINUTE: "120"
+  RATE_LIMIT_BURST: "30"
+  CACHE_SIZE: "10000"
+  CACHE_TTL: "24h"
+  CHECK_BIB_MAX_ENTRIES: "50"
+  CHECK_BIB_TIMEOUT: "50s"

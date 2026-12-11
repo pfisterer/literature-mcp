@@ -1,0 +1,13 @@
+# kubectl apply -k deploy/k8s (after creating the Secret, see secret.example.yaml and the README). Change the host in ingress.yaml and the image tag here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: literature-mcp
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+images:
+  - name: ghcr.io/pfisterer/literature-mcp
+    newTag: "0.1.0"

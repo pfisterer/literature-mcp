@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: literature-mcp
+  labels:
+    app.kubernetes.io/name: literature-mcp
+spec:
+  selector:
+    app.kubernetes.io/name: literature-mcp
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

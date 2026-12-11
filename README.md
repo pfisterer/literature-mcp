@@ -1,0 +1,165 @@
+# literature-mcp
+
+A small, stateless MCP server for academic writing: literature search and reference verification. It answers over Streamable HTTP on `/mcp` and is meant to sit behind LiteLLM's MCP gateway or be configured once in LibreChat for all logged-in users, so it has no per-person login: clients present a bearer token from `MCP_TOKENS`, and each token is rate limited. It keeps nothing but an in-memory cache of public metadata.
+
+Sources: [OpenAlex](https://openalex.org) (search, works, citations; CC0), [Crossref](https://www.crossref.org) (DOIs, bibliographic matching), the DOI resolver [doi.org](https://doi.org) (BibTeX by content negotiation), optionally the [arXiv API](https://info.arxiv.org/help/api/) and [Semantic Scholar](https://api.semanticscholar.org). Together with the Overleaf MCP server (which reads a project's `.bib`) an assistant can check a thesis' bibliography: read `references.bib` from Overleaf, pass it to `check_bib`, fix what is `similar` or `not_found`, and fetch missing entries with `bibtex_for_doi`.
+
+## Tools
+
+All tools are read-only. Outputs are JSON (structured content plus the same JSON as text); empty fields are left out; lists show at most five authors and end with `et al. (N authors)`. Errors come back as tool results with `isError` and a plain sentence (for example `"x" is not a DOI, OpenAlex ID or arXiv ID`).
+
+### `search_literature`
+
+Search by keywords or title. Arguments: `query` (required), `year_from`, `year_to`, `type` (`article`, `conference-paper`, `review`, `book`, `book-chapter`, `preprint`, `dissertation`, `report`, `dataset`, `software`; OpenAlex only), `open_access_only`, `limit` (1 to 20, default 10), `source` (`openalex` default, `arxiv`, `semantic_scholar`, `all`: round-robin merged, duplicates by DOI, arXiv ID or title removed). When OpenAlex answers 429 (its daily budget is spent), the search falls back to Crossref and says so in `warnings`.
+
+```json
+{"query": "large language models hallucination detection", "year_from": 2023, "limit": 2}
+```
+
+```json
+{"results": [{"title": "Unified Hallucination Detection for Multimodal Large Language Models", "authors": ["Xiang Chen", "Chenxi Wang", "Yida Xue", "Ningyu Zhang", "Xiaoyan Yang", "et al. (10 authors)"], "year": 2024, "venue": "Proceedings of the conference - Association for Computational Linguistics. Meeting", "type": "conference-paper", "doi": "10.18653/v1/2024.acl-long.178", "openalex_id": "W4402671735", "arxiv_id": "2402.03190", "cited_by": 187, "oa_url": "https://aclanthology.org/2024.acl-long.178.pdf", "url": "https://doi.org/10.18653/v1/2024.acl-long.178", "source": "openalex"}, "…"], "total": 5123, "sources": ["openalex"]}
+```
+
+### `get_work`
+
+One work by `id`: a DOI (`10.1145/3065386`), a doi.org link, an OpenAlex ID (`W2626778328`) or an arXiv ID (`1706.03762`, `arXiv:1706.03762v5`, old style `hep-th/9901001`). Returns title, up to 20 authors, year, venue, type, DOI, abstract (OpenAlex or Crossref, if there is one), citation count, open-access link, `references_count` and `retracted` if so. OpenAlex first, Crossref for DOIs OpenAlex does not know.
+
+### `bibtex_for_doi`
+
+`{"doi": "10.1038/nature14539"}` gives
+
+```json
+{"key": "lecun2015deep", "bibtex": "@article{lecun2015deep,\n  title = {Deep learning},\n  volume = {521},\n  issn = {1476-4687},\n  doi = {10.1038/nature14539},\n  number = {7553},\n  journal = {Nature},\n  publisher = {Springer Science and Business Media LLC},\n  author = {LeCun, Yann and Bengio, Yoshua and Hinton, Geoffrey},\n  year = {2015},\n  month = may,\n  pages = {436--444},\n}\n"}
+```
+
+The entry comes from the registration agency (Crossref, DataCite for arXiv and Zenodo, …) via `https://doi.org/<doi>` with `Accept: application/x-bibtex`, then normalized: one field per line, key as Google Scholar builds it (first author's family name, year, first title word that is not a stop word, ASCII), DOI lowercase, page ranges with `--`, the `url` dropped when it only repeats the DOI.
+
+### `verify_reference`
+
+Arguments: `title`, `authors` (list of names in any common form: `Vaswani`, `Ashish Vaswani`, `Vaswani, Ashish`), `year`, `doi`; at least a title or a DOI. Result: `status` `exists` (a record matches), `similar` (a record resembles it, `mismatches` say what differs) or `not_found` (nothing close: invented, or not indexed), `confidence` (0..1), `best_match` and `mismatches`.
+
+How it decides: with a DOI, the DOI's record (Crossref, then OpenAlex, which also knows DataCite DOIs) is compared with the given title; a DOI of another work or an unregistered DOI is reported and the title is searched instead. Without a DOI, Crossref's bibliographic search (free) runs first, and OpenAlex' title search only if Crossref has no convincing match. OpenAlex joins search words with AND and has no fuzzy matching, so the title search ORs the title's significant words and leaves the tolerance to the comparison: titles are folded (case, accents, punctuation) and compared by edit distance and word overlap, a missing subtitle counts at least 0.9; authors by family name (with a typo allowed for names of five letters or more); years with one year of tolerance (preprint vs. print, also the print and online years Crossref gives). `exists` needs title similarity ≥ 0.9, at least half of the given authors and a year at most one off; `similar` title similarity ≥ 0.75 (or ≥ 0.5 with matching authors). Confidence weighs title 0.7, authors 0.2 and year 0.1 (missing parts are left out of the weighting).
+
+```json
+{"title": "Imagenet clasification with deep convolutonal neural netwroks", "authors": ["Krizhevsky"], "year": 2017}
+```
+
+```json
+{"status": "exists", "confidence": 0.96, "best_match": {"title": "ImageNet classification with deep convolutional neural networks", "authors": ["Alex Krizhevsky", "Ilya Sutskever", "Geoffrey E. Hinton"], "year": 2017, "venue": "Communications of the ACM", "type": "journal-article", "doi": "10.1145/3065386", "cited_by": 33522, "url": "https://doi.org/10.1145/3065386", "source": "crossref"}, "mismatches": ["title: spelled slightly differently (similarity 0.94); the record says \"ImageNet classification with deep convolutional neural networks\""]}
+```
+
+`{"title": "Language Models are Few-Shot Lerners", "authors": ["Brown", "Mann"], "year": 2020}` (not in Crossref, only in OpenAlex) gives `exists` with confidence 0.98 and the record W3030163527 (DOI 10.48550/arxiv.2005.14165). An invented reference gives `{"status": "not_found", "confidence": 0.4, "note": "No record with a similar title was found in Crossref or OpenAlex. The reference may be invented, or it is not indexed (web pages, software, some books and theses)."}`.
+
+### `check_bib`
+
+`{"bibtex": "<the .bib text>"}`: parses the entries (own parser: braces and parentheses, nested braces, quoted and bare values, `#` concatenation, `@string` macros and month names, `@comment` and `@preamble` skipped, broken entries reported with their line and skipped) and verifies each like `verify_reference` (its DOI if present, an arXiv `eprint` as its DataCite DOI, else title, authors and year), four at a time. Per entry: `key`, `status` (`exists`, `similar`, `not_found`, `unverifiable` without title and DOI, `skipped` when the call's time ran out, `error`), `confidence`, `mismatches`, `best_match` (`title`, `year`, `doi`) and a `note` (the record's DOI when the entry has none; for `@misc`, `@online`, `@software`, `@techreport` and the like, that `not_found` does not mean invented). Entries that are the same work (same DOI) get a `duplicate:` mismatch. `summary` counts the statuses, `parse_errors` lists broken entries, `not_checked_over_limit` what was beyond `CHECK_BIB_MAX_ENTRIES` (50). All entries of one call share `CHECK_BIB_TIMEOUT` (50 s); the text is limited to 512 KiB.
+
+### `get_citations` and `get_references`
+
+`{"id": "10.48550/arXiv.1706.03762", "limit": 5}` (DOI, OpenAlex ID or arXiv ID; limit 1 to 50, default 10): `work` (the work asked about), `total` (number of citing works, or length of the reference list in OpenAlex) and `results`, most cited first, with three authors each. Citing works come from OpenAlex' `cites:` filter; references from the work's `referenced_works` (the first 100, fetched in one request and sorted by citations).
+
+## Configuration
+
+Environment variables (a `.env` in the working directory is read in development):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MCP_TOKENS` | — (required) | Accepted bearer tokens, comma-separated, each `name=token` or a bare token (named `client<n>`), at least 24 characters. The name appears in logs and limits, the token nowhere. One per client: `litellm=…,librechat=…,dp-claude-code=…` |
+| `CONTACT_EMAIL` | — (required) | A functional contact address of the operators (e.g. a team mailbox), **never a person's**: it is sent to every API in the User-Agent `dhbw-literature-mcp/<version> (mailto:<CONTACT_EMAIL>)` and as `mailto` to OpenAlex and Crossref (their "polite pool"; Crossref contacts this address if the service misbehaves) |
+| `OPENALEX_API_KEY` | empty | OpenAlex API key (strongly recommended, see below); sent as `Authorization: Bearer`, never in a URL |
+| `SEMANTIC_SCHOLAR_API_KEY` | empty | Semantic Scholar key (`x-api-key`); without it the shared anonymous limit often answers 429 |
+| `ENABLE_ARXIV` / `ENABLE_SEMANTIC_SCHOLAR` | `true` / `true` | Offer these sources in `search_literature` |
+| `LISTEN_ADDR` | `:8080` | `/mcp`, `/healthz`, `/metrics` |
+| `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_BURST` | `120` / `30` | Requests to `/mcp` per token (token bucket); `0` = no limit. Behind LiteLLM or LibreChat all people share one token, so this is a limit for the whole platform, not per person |
+| `UPSTREAM_TIMEOUT` | `15s` | Time limit of one request to an API |
+| `UPSTREAM_CONCURRENCY` | `8` | Requests to the APIs in flight at once (all tools, all clients) |
+| `UPSTREAM_ATTEMPTS` | `3` | Tries per request; 429, 5xx and network errors are retried with exponential backoff (500 ms doubling, jitter), honoring `Retry-After` up to 5 s; a longer `Retry-After` (a spent daily budget) fails at once |
+| `CACHE_SIZE` / `CACHE_TTL` | `10000` / `24h` | In-memory LRU cache of answers (200 and 404) per URL; `0` disables |
+| `CHECK_BIB_MAX_ENTRIES` / `CHECK_BIB_TIMEOUT` / `CHECK_BIB_CONCURRENCY` | `50` / `50s` / `4` | Limits of one `check_bib` call |
+| `DEV_MODE` | `false` | Console logging at debug level |
+
+arXiv is asked at most once every 3 s and Semantic Scholar once a second (their terms); concurrent searches wait.
+
+**OpenAlex costs.** Since 2026 OpenAlex meters its API: single works by ID or DOI are free, a search (`search`, `search.title`) costs $0.001, a filter list (citations, references) $0.0001. Without a key all callers from one IP share $0.10 a day (about 100 searches); a free key gives $1 a day (about 1000 searches) for this service, more needs prepaid usage or a plan. `verify_reference` and `check_bib` ask Crossref (free) first and OpenAlex only when Crossref has no convincing match; the cache keeps every answer for a day. `/metrics` shows the remaining budget (`literature_mcp_openalex_budget_remaining_usd`), and when it is spent `search_literature` falls back to Crossref.
+
+**Privacy.** Queries, titles and BibTeX are never logged at info level: a tool call logs only its name, outcome and duration (`tool call`), errors with details only at debug level, and upstream errors never contain the URL. What leaves the service are the search terms and references themselves, sent to the public APIs above.
+
+## Endpoints and metrics
+
+- `POST /mcp`: MCP Streamable HTTP, stateless (no `Mcp-Session-Id`, JSON responses, `GET`/`DELETE` answer 405); `Authorization: Bearer <token>` required (401 otherwise, 429 with `Retry-After` over the limit); requests up to 1 MiB.
+- `GET /healthz`: `ok`.
+- `GET /metrics` (no token; keep it off the Ingress): `literature_mcp_tool_calls_total{tool,outcome}`, `literature_mcp_tool_duration_seconds{tool}`, `literature_mcp_upstream_requests_total{upstream,outcome}` (`ok`, `not_found`, `rate_limited`, `server_error`, `client_error`, `network_error`), `literature_mcp_upstream_retries_total{upstream}`, `literature_mcp_upstream_duration_seconds{upstream}`, `literature_mcp_cache_requests_total{upstream,result="hit|miss"}`, `literature_mcp_rejected_requests_total{reason="unauthorized|rate_limited"}`, `literature_mcp_openalex_budget_remaining_usd`. No queries or tokens in any label.
+
+## Deployment
+
+Image `ghcr.io/pfisterer/literature-mcp:<VERSION>` (CI on `main`, or `make publish`), non-root (65532), read-only root file system possible, nothing written at runtime. One replica is enough and intended: cache and rate limits are per process.
+
+`deploy/k8s/` holds plain manifests for a small k3s with Traefik and cert-manager (Namespace, ConfigMap, Deployment, Service, Ingress exposing only `/mcp`):
+
+```bash
+kubectl create namespace literature-mcp
+kubectl -n literature-mcp create secret generic literature-mcp \
+  --from-literal=MCP_TOKENS="litellm=$(openssl rand -hex 32),librechat=$(openssl rand -hex 32)" \
+  --from-literal=OPENALEX_API_KEY=<key>
+# set host and ClusterIssuer in deploy/k8s/ingress.yaml, CONTACT_EMAIL in deploy/k8s/configmap.yaml
+kubectl apply -k deploy/k8s
+```
+
+### LiteLLM MCP gateway
+
+In LiteLLM's `config.yaml` (the token from the Secret as an environment variable of the LiteLLM pod; `os.environ/` is resolved by LiteLLM; `authentication_token` is also accepted as `auth_value`):
+
+```yaml
+mcp_servers:
+  literature:
+    url: https://literature-mcp.example.org/mcp   # or http://literature-mcp.literature-mcp.svc.cluster.local/mcp in the same cluster
+    transport: http
+    auth_type: bearer_token
+    authentication_token: os.environ/LITERATURE_MCP_TOKEN
+    description: "Literature search (OpenAlex, arXiv, Semantic Scholar), BibTeX for DOIs, verification of references and .bib files"
+    allow_all_keys: true   # or restrict with access_groups
+```
+
+Clients of the gateway then see the tools under LiteLLM's MCP endpoint (`/mcp`, with their LiteLLM key), prefixed with the server name.
+
+### LibreChat
+
+In `librechat.yaml`, for all users, with the token as `LITERATURE_MCP_TOKEN` in LibreChat's environment (`${…}` is substituted by LibreChat):
+
+```yaml
+mcpServers:
+  literature:
+    type: streamable-http
+    title: "Literatur"
+    description: "Literatursuche, BibTeX zu DOIs, Prüfung von Quellen und .bib-Dateien"
+    url: https://literature-mcp.example.org/mcp
+    headers:
+      Authorization: "Bearer ${LITERATURE_MCP_TOKEN}"
+    startup: true
+    chatMenu: true
+    timeout: 70000   # check_bib may take up to CHECK_BIB_TIMEOUT
+```
+
+### Claude Code and Codex
+
+For a person's own use, give them their own token (`name=token` in `MCP_TOKENS`) so the limit and the logs are theirs:
+
+```bash
+claude mcp add --transport http literature https://literature-mcp.example.org/mcp --header "Authorization: Bearer $LITERATURE_MCP_TOKEN"
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.literature]
+url = "https://literature-mcp.example.org/mcp"
+bearer_token_env_var = "LITERATURE_MCP_TOKEN"
+```
+
+## Development
+
+`make build`, `make test`, `make vet`, `make vuln` (govulncheck), `make docker-build`, `make publish` (from a clean tree, refuses an already published version). Go 1.27.5, [official MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) v1.9.1.
+
+Tests run offline against recorded answers of the real APIs in `testdata/upstream/<api>/<hash>.http` (first line status and request, then the body; public metadata), served by `internal/testutil`. A test that asks something new fails with the missing file's name; `make record` (`RECORD=1`) fetches missing answers once from the real APIs (429 and 5xx are not recorded), delete a file to record it again. The Semantic Scholar fixture is hand-written in the documented format because the anonymous API answered 429 while recording. The MCP tests (`internal/server`) connect the SDK's client over Streamable HTTP to the real handler, token and limits included.
+
+Layout: `cmd/` (main), `internal/config`, `internal/server` (HTTP, tokens, limits), `internal/tools` (MCP tools), `internal/verify` (reference check, `check_bib`), `internal/sources` (OpenAlex, Crossref, doi.org, arXiv, Semantic Scholar), `internal/upstream` (HTTP client: cache, retries, pacing, concurrency), `internal/bibtex` (parser, LaTeX to text, citation keys), `internal/textmatch` (folding, similarity), `internal/cache` (LRU with TTL), `internal/metrics`.
