@@ -242,3 +242,15 @@ func TestReferenceOf(t *testing.T) {
 }
 
 func parse(src string) ([]bibtex.Entry, []error) { return bibtex.Parse(src) }
+
+// The GPT-3 paper is not in Crossref (NeurIPS, arXiv's DataCite DOI); with a typo, OpenAlex' AND search would find nothing, the title OR search finds it.
+func TestVerify_TypoOnlyInOpenAlex(t *testing.T) {
+	v, srv := newVerifier(t)
+	res, err := v.Verify(context.Background(), Reference{Title: "Language Models are Few-Shot Lerners", Authors: []string{"Brown", "Mann"}, Year: 2020})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != Exists || res.Match == nil || res.Match.Title != "Language Models are Few-Shot Learners" || srv.Requests["openalex"] != 1 {
+		t.Errorf("got %+v %+v", res, res.Match)
+	}
+}

@@ -225,7 +225,7 @@ func (v *Verifier) Verify(ctx context.Context, ref Reference) (Result, error) {
 	}
 	best := pick(cands)
 	if (best == nil || best.status != Exists) && v.OpenAlex != nil {
-		if ws, _, err := v.OpenAlex.Search(ctx, sources.SearchQuery{Query: ref.Title, Limit: 5}); err != nil {
+		if ws, err := v.OpenAlex.SearchTitle(ctx, ref.Title, 8); err != nil {
 			errs = append(errs, err)
 		} else {
 			for _, w := range ws {
@@ -240,7 +240,7 @@ func (v *Verifier) Verify(ctx context.Context, ref Reference) (Result, error) {
 
 	var res Result
 	switch {
-	case best == nil || best.title < 0.5:
+	case best == nil || best.title < 0.65:
 		res = Result{Status: NotFound, Note: "No record with a similar title was found in Crossref or OpenAlex. The reference may be invented, or it is not indexed (web pages, software, some books and theses)."}
 		if best != nil {
 			res.Confidence = best.confidence

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pfisterer/literature-mcp/internal/textmatch"
 	"github.com/pfisterer/literature-mcp/internal/upstream"
 )
 
@@ -299,6 +300,51 @@ func (o *OpenAlex) ByIDs(ctx context.Context, ids []string) ([]Work, error) {
 	q.Set("filter", "openalex:"+strings.Join(short, "|"))
 	q.Set("sort", "cited_by_count:desc")
 	q.Set("per_page", strconv.Itoa(len(short)))
+	q.Set("select", oaSelect)
+	res, err := o.get(ctx, "/works", q)
+	if err != nil {
+		return nil, err
+	}
+	list, err := decode[oaList]("openalex", res)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Work, 0, len(list.Results))
+	for _, w := range list.Results {
+		out = append(out, w.work())
+	}
+	return out, nil
+}
+
+// titleStopwords are left out of a title search; they match nearly every title.
+var titleStopwords = map[string]bool{"a": true, "an": true, "the": true, "of": true, "in": true, "on": true, "for": true, "and": true, "or": true, "not": true, "to": true, "with": true, "is": true, "are": true, "by": true, "from": true, "at": true, "as": true, "its": true, "der": true, "die": true, "das": true, "und": true, "von": true, "fur": true, "mit": true, "im": true}
+
+// TitleQuery turns a title into an OR of its significant words, so that a misspelt word does not make the search fail (OpenAlex joins words with AND and has no fuzzy matching); relevance still ranks titles with all words first.
+func TitleQuery(title string) string {
+	var words []string
+	seen := map[string]bool{}
+	for _, w := range strings.Fields(textmatch.Fold(title)) {
+		if titleStopwords[w] || seen[w] || len([]rune(w)) < 2 {
+			continue
+		}
+		seen[w] = true
+		words = append(words, w)
+		if len(words) == 15 {
+			break
+		}
+	}
+	return strings.Join(words, " OR ")
+}
+
+// SearchTitle finds works whose title shares words with title, best matches first (for verifying references).
+func (o *OpenAlex) SearchTitle(ctx context.Context, title string, limit int) ([]Work, error) {
+	tq := TitleQuery(title)
+	if tq == "" {
+		return nil, nil
+	}
+	q := url.Values{}
+	q.Set("search.title", tq)
+	q.Set("per_page", strconv.Itoa(max(1, limit)))
 	q.Set("select", oaSelect)
 	res, err := o.get(ctx, "/works", q)
 	if err != nil {

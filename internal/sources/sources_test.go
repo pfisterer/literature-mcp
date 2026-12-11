@@ -173,3 +173,9 @@ func TestShortAuthors(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestTitleQuery(t *testing.T) {
+	if got := TitleQuery("Language Models are Few-Shot Lerners: a Study of the Models"); got != "language OR models OR few OR shot OR lerners OR study" {
+		t.Errorf("TitleQuery = %q", got)
+	}
+}
