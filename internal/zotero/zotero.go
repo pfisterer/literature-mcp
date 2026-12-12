@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -508,4 +509,15 @@ func (z *Client) CreateItem(ctx context.Context, lib Library, item map[string]an
 		return "", fmt.Errorf("zotero: the item was not created (code %d): %s", f.Code, f.Message)
 	}
 	return "", errors.New("zotero: the item was not created")
+}
+
+// AddToCollection puts an existing item into one more collection (its other collections stay); version is the item's version as read, so a change made in between is not overwritten (Zotero answers 412 then).
+func (z *Client) AddToCollection(ctx context.Context, lib Library, it Item, collection string) error {
+	cols := append(slices.Clone(it.CollectionKeys), collection)
+	body, err := json.Marshal(map[string]any{"collections": cols})
+	if err != nil {
+		return err
+	}
+	_, err = z.do(ctx, http.MethodPatch, lib.Prefix+"/items/"+url.PathEscape(it.Key), nil, body, http.Header{"If-Unmodified-Since-Version": {strconv.Itoa(it.Version)}})
+	return err
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -65,7 +66,7 @@ func NewZoteroServer(d Deps) *mcp.Server {
 	f := false
 	addZoteroTool(t, s, &mcp.Tool{
 		Name:        "zotero_add_by_doi",
-		Description: "Add a work to the user's own Zotero library by its DOI (metadata from Crossref or OpenAlex), optionally into a `collection` (name or key) and with `tags`. If an item with this DOI is already in the library, it is returned instead of adding it again. Needs an API key with write access.",
+		Description: "Add a work to the user's own Zotero library by its DOI (metadata from Crossref or OpenAlex), optionally into a `collection` (name or key) and with `tags`. If the work is already in the library, no second item is created: it is put into the given collection if it is not there yet, else returned unchanged. Needs an API key with write access.",
 		Annotations: &mcp.ToolAnnotations{Title: "Add to Zotero by DOI", ReadOnlyHint: false, DestructiveHint: &f, IdempotentHint: true, OpenWorldHint: &f},
 	}, schema[zAddIn](nil), t.zAdd)
 	return s
@@ -221,6 +222,7 @@ type zBibOut struct {
 	LeftOut  int                  `json:"left_out,omitempty" jsonschema:"items not exported because of the per-call limit"`
 	Missing  []string             `json:"missing,omitempty" jsonschema:"item keys that are not in the library"`
 	NoExport int                  `json:"no_export,omitempty" jsonschema:"items Zotero gave no entry for"`
+	Warnings []string             `json:"warnings,omitempty" jsonschema:"problems to fix before compiling, e.g. emoji that pdfLaTeX cannot typeset"`
 }
 
 // zExport resolves the selection and exports it.
@@ -281,7 +283,7 @@ func (t *toolset) zBibTeX(ctx context.Context, in zBibIn) (zBibOut, error) {
 	if entries == nil {
 		entries = []zotero.ExportEntry{}
 	}
-	return zBibOut{BibTeX: ex.Text, Count: len(ex.Entries), Entries: entries, LeftOut: ex.LeftOut, Missing: ex.Missing, NoExport: ex.NoExport}, nil
+	return zBibOut{BibTeX: ex.Text, Count: len(ex.Entries), Entries: entries, LeftOut: ex.LeftOut, Missing: ex.Missing, NoExport: ex.NoExport, Warnings: emojiWarnings(ex.Text)}, nil
 }
 
 // --- zotero_check
@@ -345,7 +347,7 @@ type zAddIn struct {
 }
 
 type zAddOut struct {
-	Status string      `json:"status" jsonschema:"added, or already_in_library (nothing was changed)"`
+	Status string      `json:"status" jsonschema:"added, added_to_collection (it was already in the library and was put into the collection) or already_in_library (nothing was changed)"`
 	Item   zotero.Item `json:"item"`
 	Note   string      `json:"note,omitempty"`
 }
@@ -411,11 +413,14 @@ func (t *toolset) zAdd(ctx context.Context, in zAddIn) (zAddOut, error) {
 			}
 			items := []zotero.Item{it}
 			zotero.NameCollections(items, cols)
-			note := "This work is already in the library; nothing was added."
 			if col.Key != "" && !slices.Contains(it.CollectionKeys, col.Key) {
-				note += " It is not in the collection " + col.Name + "; add it there in Zotero if wanted."
+				if err := t.d.Zotero.AddToCollection(ctx, lib, it, col.Key); err != nil {
+					return zAddOut{}, err
+				}
+				items[0].Collections = append(items[0].Collections, col.Name)
+				return zAddOut{Status: "added_to_collection", Item: items[0], Note: "This work was already in the library; it is now also in the collection " + col.Name + " (no second item was created)."}, nil
 			}
-			return zAddOut{Status: "already_in_library", Item: items[0], Note: note}, nil
+			return zAddOut{Status: "already_in_library", Item: items[0], Note: "This work is already in the library; nothing was added."}, nil
 		}
 	}
 	var colKeys []string
@@ -466,4 +471,29 @@ func sameWork(it zotero.Item, doi string, w *sources.Work) bool {
 		return false
 	}
 	return it.Year == 0 || w.Year == 0 || (it.Year-w.Year <= 1 && w.Year-it.Year <= 1)
+}
+
+var entryKeyRE = regexp.MustCompile(`^@\w+\s*[{(]\s*([^,\s]+)`)
+
+// emojiWarnings names the entries with emoji or other symbols outside the Basic Multilingual Plane (e.g. the parrot in "Stochastic Parrots"): pdfLaTeX stops at them, LuaLaTeX and XeLaTeX need a font that has them.
+func emojiWarnings(bib string) []string {
+	var out []string
+	for _, entry := range strings.Split("\n"+bib, "\n@")[1:] {
+		bad := ""
+		for _, r := range entry {
+			if r > 0xFFFF || (r >= 0x2600 && r <= 0x27BF) || r == 0xFE0F {
+				bad = string(r)
+				break
+			}
+		}
+		if bad == "" {
+			continue
+		}
+		key := "?"
+		if m := entryKeyRE.FindStringSubmatch("@" + entry); m != nil {
+			key = m[1]
+		}
+		out = append(out, fmt.Sprintf("%s contains %q (emoji or symbol): pdfLaTeX stops at it; remove it from the entry (e.g. in Zotero) or compile with LuaLaTeX or XeLaTeX and a font that has it", key, bad))
+	}
+	return out
 }

@@ -10,8 +10,9 @@ import (
 
 // apiItem is an item as GET .../items returns it (format=json), with the export format if include asked for it.
 type apiItem struct {
-	Key  string `json:"key"`
-	Meta struct {
+	Key     string `json:"key"`
+	Version int    `json:"version"`
+	Meta    struct {
 		ParsedDate string `json:"parsedDate"`
 	} `json:"meta"`
 	Data     itemData `json:"data"`
@@ -73,7 +74,9 @@ type Item struct {
 
 	// CollectionKeys are the keys behind Collections; Export is the item's BibTeX or BibLaTeX if asked for.
 	CollectionKeys []string `json:"-"`
-	Export         string   `json:"-"`
+	// Version is the item's library version, needed to change it (If-Unmodified-Since-Version).
+	Version int    `json:"-"`
+	Export  string `json:"-"`
 }
 
 var (
@@ -100,7 +103,7 @@ func (r apiItem) item() Item {
 	it := Item{
 		Key: r.Key, Title: strings.TrimSpace(d.Title), ItemType: d.ItemType,
 		Volume: d.Volume, Issue: d.Issue, Pages: d.Pages, URL: d.URL,
-		CitationKey: citationKey(d), CollectionKeys: d.Collections,
+		CitationKey: citationKey(d), CollectionKeys: d.Collections, Version: r.Version,
 	}
 	for _, v := range []string{d.PublicationTitle, d.ProceedingsTitle, d.BookTitle, d.WebsiteTitle, d.BlogTitle, d.ForumTitle, d.Repository, d.University, d.Institution, d.ConferenceName} {
 		if v = strings.TrimSpace(v); v != "" {

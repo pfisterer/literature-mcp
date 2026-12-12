@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -236,6 +237,27 @@ func TestZotero_AddByDOI(t *testing.T) {
 		if c.Method != http.MethodGet {
 			t.Errorf("duplicate DOI was written: %s %s", c.Method, c.Path)
 		}
+	}
+	// Already in the library but not in the collection: put into it with a PATCH (keeping its other collections, guarded by its version), no second item.
+	call(t, a, "zotero_add_by_doi", map[string]any{"doi": "10.1145/3065386", "collection": "chapter 2"}, &out)
+	if out.Status != "added_to_collection" || out.Item.Key != "BBBB2345" || !slices.Contains(out.Item.Collections, "Chapter 2") {
+		t.Errorf("added to collection = %+v", out)
+	}
+	var patched bool
+	for _, c := range e.fx.Calls("zotero") {
+		switch c.Method {
+		case http.MethodPost:
+			t.Errorf("an item was created for a work already in the library: %s", c.Path)
+		case http.MethodPatch:
+			patched = true
+			var body struct{ Collections []string }
+			if err := json.Unmarshal(c.Body, &body); err != nil || !slices.Contains(body.Collections, "COLL0002") || c.Header.Get("If-Unmodified-Since-Version") != "120" {
+				t.Errorf("patch %s %s (version %q): %v", c.Path, c.Body, c.Header.Get("If-Unmodified-Since-Version"), err)
+			}
+		}
+	}
+	if !patched {
+		t.Error("no PATCH")
 	}
 	call(t, a, "zotero_add_by_doi", map[string]any{"doi": "10.48550/arXiv.1706.03762", "collection": "chapter 2", "tags": []string{"transformer"}}, &out)
 	if out.Status != "added" || out.Item.Key != "NEWK2345" || out.Item.ItemType != "preprint" || out.Item.Venue != "arXiv" || strings.Join(out.Item.Collections, ",") != "Chapter 2" {
