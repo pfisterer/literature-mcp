@@ -1,0 +1,48 @@
+200 zotero/users/111111/collections?limit=100&sort=title&start=0 (GET, key of user A; hand-written in the documented Web API v3 format)
+> Total-Results: 2
+> Last-Modified-Version: 120
+> Zotero-API-Version: 3
+[
+ {
+  "key": "COLL0002",
+  "version": 110,
+  "library": {
+   "type": "user",
+   "id": 111111,
+   "name": "testuser"
+  },
+  "links": {},
+  "meta": {
+   "numCollections": 0,
+   "numItems": 1
+  },
+  "data": {
+   "key": "COLL0002",
+   "version": 110,
+   "name": "Chapter 2",
+   "parentCollection": "COLL0001",
+   "relations": {}
+  }
+ },
+ {
+  "key": "COLL0001",
+  "version": 100,
+  "library": {
+   "type": "user",
+   "id": 111111,
+   "name": "testuser"
+  },
+  "links": {},
+  "meta": {
+   "numCollections": 1,
+   "numItems": 3
+  },
+  "data": {
+   "key": "COLL0001",
+   "version": 100,
+   "name": "Thesis",
+   "parentCollection": false,
+   "relations": {}
+  }
+ }
+]

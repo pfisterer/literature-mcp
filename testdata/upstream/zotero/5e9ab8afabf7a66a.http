@@ -1,0 +1,124 @@
+200 zotero/users/111111/collections/COLL0001/items/top?include=data,bibtex&itemType=-attachment&limit=2&start=2 (GET, key of user A; hand-written in the documented Web API v3 format)
+> Total-Results: 4
+> Last-Modified-Version: 120
+> Zotero-API-Version: 3
+[
+ {
+  "key": "CCCC2345",
+  "version": 120,
+  "library": {
+   "type": "user",
+   "id": 111111,
+   "name": "testuser",
+   "links": {
+    "alternate": {
+     "href": "https://www.zotero.org/testuser",
+     "type": "text/html"
+    }
+   }
+  },
+  "links": {
+   "self": {
+    "href": "https://api.zotero.org/users/111111/items/CCCC2345",
+    "type": "application/json"
+   },
+   "alternate": {
+    "href": "https://www.zotero.org/testuser/items/CCCC2345",
+    "type": "text/html"
+   }
+  },
+  "meta": {
+   "numChildren": 0,
+   "parsedDate": "2016",
+   "creatorSummary": "Goodfellow et al."
+  },
+  "data": {
+   "key": "CCCC2345",
+   "version": 120,
+   "itemType": "book",
+   "title": "Deep Learning",
+   "creators": [
+    {
+     "creatorType": "author",
+     "firstName": "Ian",
+     "lastName": "Goodfellow"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Yoshua",
+     "lastName": "Bengio"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Aaron",
+     "lastName": "Courville"
+    }
+   ],
+   "abstractNote": "",
+   "series": "Adaptive Computation and Machine Learning",
+   "date": "2016",
+   "publisher": "MIT Press",
+   "place": "Cambridge, MA",
+   "ISBN": "978-0-262-03561-3",
+   "DOI": "",
+   "citationKey": "",
+   "url": "https://www.deeplearningbook.org",
+   "libraryCatalog": "",
+   "extra": "",
+   "tags": [
+    {
+     "tag": "textbook"
+    }
+   ],
+   "collections": [
+    "COLL0001"
+   ],
+   "relations": {},
+   "dateAdded": "2025-03-01T10:10:00Z",
+   "dateModified": "2025-03-01T10:10:00Z"
+  },
+  "bibtex": "\n@book{goodfellow_deep_2016,\n\taddress = {Cambridge, MA},\n\tseries = {Adaptive {Computation} and {Machine} {Learning}},\n\ttitle = {Deep {Learning}},\n\tisbn = {978-0-262-03561-3},\n\turl = {https://www.deeplearningbook.org},\n\tpublisher = {MIT Press},\n\tauthor = {Goodfellow, Ian and Bengio, Yoshua and Courville, Aaron},\n\tyear = {2016},\n\tkeywords = {textbook},\n}\n"
+ },
+ {
+  "key": "NOTE2345",
+  "version": 120,
+  "library": {
+   "type": "user",
+   "id": 111111,
+   "name": "testuser",
+   "links": {
+    "alternate": {
+     "href": "https://www.zotero.org/testuser",
+     "type": "text/html"
+    }
+   }
+  },
+  "links": {
+   "self": {
+    "href": "https://api.zotero.org/users/111111/items/NOTE2345",
+    "type": "application/json"
+   },
+   "alternate": {
+    "href": "https://www.zotero.org/testuser/items/NOTE2345",
+    "type": "text/html"
+   }
+  },
+  "meta": {
+   "numChildren": 0
+  },
+  "data": {
+   "key": "NOTE2345",
+   "version": 120,
+   "itemType": "note",
+   "note": "<p>Reading list for chapter 2</p>",
+   "tags": [],
+   "collections": [
+    "COLL0001"
+   ],
+   "relations": {},
+   "dateAdded": "2025-03-01T10:15:00Z",
+   "dateModified": "2025-03-01T10:15:00Z"
+  },
+  "bibtex": ""
+ }
+]

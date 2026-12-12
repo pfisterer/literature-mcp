@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,5 +129,57 @@ func TestPacer(t *testing.T) {
 func TestRetryAfter(t *testing.T) {
 	if retryAfter("2") != 2*time.Second || retryAfter("") != 0 || retryAfter("x") != 0 {
 		t.Error("retryAfter")
+	}
+}
+
+func TestGet_NoCacheAndPost(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method == http.MethodPost {
+			b, _ := io.ReadAll(r.Body)
+			if string(b) != `[{"x":1}]` || r.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("POST body %q, content type %q", b, r.Header.Get("Content-Type"))
+			}
+		}
+		_, _ = w.Write([]byte(`{"user":"` + r.Header.Get("Zotero-API-Key") + `"}`))
+	}))
+	defer srv.Close()
+	m := metrics.New()
+	c := newClient(m)
+	for _, k := range []string{"key-one", "key-two", "key-one"} {
+		res, err := c.Get(context.Background(), Request{Upstream: "zotero", URL: srv.URL + "/keys/current", Header: http.Header{"Zotero-API-Key": {k}}, NoCache: true})
+		if err != nil || string(res.Body) != `{"user":"`+k+`"}` {
+			t.Errorf("%s: %s, %v", k, res.Body, err)
+		}
+	}
+	for range 2 {
+		if _, err := c.Get(context.Background(), Request{Upstream: "zotero", Method: http.MethodPost, URL: srv.URL + "/items", Body: []byte(`[{"x":1}]`), ContentType: "application/json"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 5 || m.Cache.Value("zotero", "hit")+m.Cache.Value("zotero", "miss") != 0 {
+		t.Errorf("calls %d, cache lookups %v: NoCache and POST must bypass the cache", calls.Load(), m.Cache.Value("zotero", "miss"))
+	}
+}
+
+func TestGet_Backoff(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Backoff", "60")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	c := newClient(nil)
+	if _, err := c.Get(context.Background(), Request{Upstream: "zotero", URL: srv.URL, NoCache: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Get(context.Background(), Request{Upstream: "zotero", URL: srv.URL, NoCache: true})
+	if err == nil || !strings.Contains(err.Error(), "pause") || calls.Load() != 1 {
+		t.Errorf("during Backoff: %v after %d calls, want an error without a request", err, calls.Load())
+	}
+	if _, err := c.Get(context.Background(), Request{Upstream: "other", URL: srv.URL, NoCache: true}); err != nil {
+		t.Errorf("Backoff of one upstream holds another: %v", err)
 	}
 }

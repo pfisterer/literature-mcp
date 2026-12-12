@@ -1,0 +1,31 @@
+200 zotero/users/111111/groups?limit=100 (GET, key of user A; hand-written in the documented Web API v3 format)
+> Total-Results: 1
+> Last-Modified-Version: 120
+> Zotero-API-Version: 3
+[
+ {
+  "id": 333333,
+  "version": 7,
+  "links": {},
+  "meta": {
+   "created": "2024-10-01T08:00:00Z",
+   "lastModified": "2025-02-01T08:00:00Z",
+   "numItems": 42
+  },
+  "data": {
+   "id": 333333,
+   "version": 7,
+   "name": "DHBW Lab",
+   "owner": 444444,
+   "type": "Private",
+   "description": "",
+   "url": "",
+   "libraryEditing": "members",
+   "libraryReading": "members",
+   "fileEditing": "members",
+   "members": [
+    111111
+   ]
+  }
+ }
+]

@@ -31,6 +31,8 @@ type Work struct {
 	Retracted  bool     `json:"retracted,omitempty" jsonschema:"true if the work was retracted"`
 	Source     string   `json:"source" jsonschema:"where the record came from: openalex, crossref, arxiv or semantic_scholar"`
 
+	// People are the authors with given and family name apart, where the source has them (Crossref), for adding the work to a reference manager.
+	People []Person `json:"-"`
 	// Families are the authors' family names, folded, for matching.
 	Families []string `json:"-"`
 	// VenueNames are other names of the venue (abbreviation, conference name and acronym, the name as printed), for matching.
@@ -40,6 +42,11 @@ type Work struct {
 	// References are the OpenAlex IDs of the works this one cites (OpenAlex only), ReferencesCount their number.
 	References      []string `json:"-"`
 	ReferencesCount int      `json:"-"`
+}
+
+// Person is an author's name in parts; Name is set when the source has only one string (an organization).
+type Person struct {
+	Given, Family, Name string
 }
 
 // Compact returns a copy for lists: at most maxAuthors authors (with an "et al." marker) and no abstract.

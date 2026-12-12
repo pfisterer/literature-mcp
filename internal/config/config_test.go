@@ -26,7 +26,7 @@ func TestLoad(t *testing.T) {
 	t.Setenv("CONTACT_EMAIL", "literature-mcp@example.org")
 	t.Setenv("CACHE_TTL", "1h")
 	c, err := Load()
-	if err != nil || c.CacheTTL.Hours() != 1 || c.ListenAddr != ":8080" || c.BibMaxEntries != 50 {
+	if err != nil || c.CacheTTL.Hours() != 1 || c.ListenAddr != ":8080" || c.BibMaxEntries != 50 || !c.EnableZotero || c.ZoteroConcurrency != 4 || c.ZoteroTimeout.Seconds() != 30 {
 		t.Fatalf("Load = %+v, %v", c, err)
 	}
 	for _, f := range c.LogFields() {

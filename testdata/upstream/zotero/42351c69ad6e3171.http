@@ -1,0 +1,115 @@
+200 zotero/users/111111/collections/COLL0002/items/top?include=data,bibtex&itemType=-attachment&limit=2 (GET, key of user A; hand-written in the documented Web API v3 format)
+> Total-Results: 1
+> Last-Modified-Version: 120
+> Zotero-API-Version: 3
+[
+ {
+  "key": "AAAA2345",
+  "version": 120,
+  "library": {
+   "type": "user",
+   "id": 111111,
+   "name": "testuser",
+   "links": {
+    "alternate": {
+     "href": "https://www.zotero.org/testuser",
+     "type": "text/html"
+    }
+   }
+  },
+  "links": {
+   "self": {
+    "href": "https://api.zotero.org/users/111111/items/AAAA2345",
+    "type": "application/json"
+   },
+   "alternate": {
+    "href": "https://www.zotero.org/testuser/items/AAAA2345",
+    "type": "text/html"
+   }
+  },
+  "meta": {
+   "numChildren": 0,
+   "parsedDate": "2017",
+   "creatorSummary": "Vaswani et al."
+  },
+  "data": {
+   "key": "AAAA2345",
+   "version": 120,
+   "itemType": "conferencePaper",
+   "title": "Attention Is All You Need",
+   "creators": [
+    {
+     "creatorType": "author",
+     "firstName": "Ashish",
+     "lastName": "Vaswani"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Noam",
+     "lastName": "Shazeer"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Niki",
+     "lastName": "Parmar"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Jakob",
+     "lastName": "Uszkoreit"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Llion",
+     "lastName": "Jones"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Aidan N.",
+     "lastName": "Gomez"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Łukasz",
+     "lastName": "Kaiser"
+    },
+    {
+     "creatorType": "author",
+     "firstName": "Illia",
+     "lastName": "Polosukhin"
+    }
+   ],
+   "abstractNote": "",
+   "date": "2017",
+   "proceedingsTitle": "Advances in Neural Information Processing Systems",
+   "conferenceName": "NIPS 2017",
+   "place": "",
+   "publisher": "Curran Associates, Inc.",
+   "volume": "30",
+   "pages": "5998–6008",
+   "series": "",
+   "language": "en",
+   "DOI": "",
+   "ISBN": "",
+   "citationKey": "",
+   "shortTitle": "",
+   "url": "https://papers.nips.cc/paper/7181-attention-is-all-you-need",
+   "accessDate": "",
+   "libraryCatalog": "Neural Information Processing Systems",
+   "extra": "arXiv: 1706.03762\nCitation Key: vaswani2017attention",
+   "tags": [
+    {
+     "tag": "transformer"
+    }
+   ],
+   "collections": [
+    "COLL0001",
+    "COLL0002"
+   ],
+   "relations": {},
+   "dateAdded": "2025-03-01T10:00:00Z",
+   "dateModified": "2025-03-02T10:00:00Z"
+  },
+  "bibtex": "\n@inproceedings{vaswani_attention_2017,\n\ttitle = {Attention {Is} {All} {You} {Need}},\n\tvolume = {30},\n\turl = {https://papers.nips.cc/paper/7181-attention-is-all-you-need},\n\tlanguage = {en},\n\tbooktitle = {Advances in {Neural} {Information} {Processing} {Systems}},\n\tpublisher = {Curran Associates, Inc.},\n\tauthor = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and Uszkoreit, Jakob and Jones, Llion and Gomez, Aidan N. and Kaiser, Łukasz and Polosukhin, Illia},\n\tyear = {2017},\n\tnote = {arXiv: 1706.03762},\n\tkeywords = {transformer},\n\tpages = {5998--6008},\n}\n"
+ }
+]

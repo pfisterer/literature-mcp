@@ -66,6 +66,9 @@ func (w crWork) work() Work {
 		out.Title += ": " + cleanText(w.Subtitle[0])
 	}
 	for _, a := range w.Author {
+		if p := (Person{Given: cleanText(a.Given), Family: cleanText(a.Family), Name: cleanText(a.Name)}); p != (Person{}) {
+			out.People = append(out.People, p)
+		}
 		switch {
 		case a.Family != "" && a.Given != "":
 			out.Authors = append(out.Authors, a.Given+" "+a.Family)

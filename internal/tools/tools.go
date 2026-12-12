@@ -1,4 +1,4 @@
-// Package tools registers the MCP tools: search_literature, get_work, bibtex_for_doi, verify_reference, check_bib, get_citations and get_references. Inputs and outputs are small, flat and described for small models; tool errors come back as tool results with IsError, in plain words.
+// Package tools registers the MCP tools: search_literature, get_work, bibtex_for_doi, verify_reference, check_bib, get_citations and get_references on the public server, and zotero_search, zotero_collections, zotero_bibtex, zotero_check and zotero_add_by_doi on the Zotero server. Inputs and outputs are small, flat and described for small models; tool errors come back as tool results with IsError, in plain words.
 package tools
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/pfisterer/literature-mcp/internal/sources"
 	"github.com/pfisterer/literature-mcp/internal/upstream"
 	"github.com/pfisterer/literature-mcp/internal/verify"
+	"github.com/pfisterer/literature-mcp/internal/zotero"
 	"go.uber.org/zap"
 )
 
@@ -27,7 +28,9 @@ type Deps struct {
 	Arxiv           *sources.Arxiv
 	SemanticScholar *sources.SemanticScholar
 	Verifier        *verify.Verifier
-	Bib             verify.BibOptions
+	// Zotero is used by the Zotero server (NewZoteroServer) only.
+	Zotero *zotero.Client
+	Bib    verify.BibOptions
 	// MaxBibBytes bounds the BibTeX text of check_bib.
 	MaxBibBytes int
 	Metrics     *metrics.Metrics

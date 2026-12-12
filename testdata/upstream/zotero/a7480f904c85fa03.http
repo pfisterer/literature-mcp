@@ -1,0 +1,63 @@
+200 zotero/users/111111/items? (POST, key of user A; hand-written in the documented Web API v3 format)
+> Last-Modified-Version: 121
+{
+ "successful": {
+  "0": {
+   "key": "NEWK2345",
+   "version": 120,
+   "library": {
+    "type": "user",
+    "id": 111111,
+    "name": "testuser",
+    "links": {
+     "alternate": {
+      "href": "https://www.zotero.org/testuser",
+      "type": "text/html"
+     }
+    }
+   },
+   "links": {
+    "self": {
+     "href": "https://api.zotero.org/users/111111/items/NEWK2345",
+     "type": "application/json"
+    },
+    "alternate": {
+     "href": "https://www.zotero.org/testuser/items/NEWK2345",
+     "type": "text/html"
+    }
+   },
+   "meta": {
+    "numChildren": 0,
+    "parsedDate": "2017",
+    "creatorSummary": "Vaswani"
+   },
+   "data": {
+    "key": "NEWK2345",
+    "version": 120,
+    "itemType": "conferencePaper",
+    "title": "Attention Is All You Need",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ashish",
+      "lastName": "Vaswani"
+     }
+    ],
+    "collections": [
+     "COLL0002"
+    ],
+    "tags": [
+     {
+      "tag": "transformer"
+     }
+    ],
+    "relations": {}
+   }
+  }
+ },
+ "success": {
+  "0": "NEWK2345"
+ },
+ "unchanged": {},
+ "failed": {}
+}

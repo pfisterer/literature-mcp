@@ -1,4 +1,4 @@
-// Command literature-mcp is a stateless MCP server (Streamable HTTP on /mcp) for academic writing: literature search (OpenAlex, optionally arXiv and Semantic Scholar), work details, BibTeX for a DOI, reference verification against Crossref and OpenAlex, checking a whole .bib file, and citations and references of a work. Clients authenticate with a bearer token from MCP_TOKENS and are rate limited per token; /healthz and /metrics are served on the same port.
+// Command literature-mcp is a stateless MCP server (Streamable HTTP on /mcp) for academic writing: literature search (OpenAlex, optionally arXiv and Semantic Scholar), work details, BibTeX for a DOI, reference verification against Crossref and OpenAlex, checking a whole .bib file, and citations and references of a work. On /mcp/zotero it offers tools for a person's own Zotero library, with the person's Zotero API key sent per request. Clients authenticate with a bearer token from MCP_TOKENS and are rate limited per token; /healthz and /metrics are served on the same port.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"github.com/pfisterer/literature-mcp/internal/tools"
 	"github.com/pfisterer/literature-mcp/internal/upstream"
 	"github.com/pfisterer/literature-mcp/internal/verify"
+	"github.com/pfisterer/literature-mcp/internal/zotero"
 )
 
 // version is set at build time (-ldflags "-X main.version=…").
@@ -70,7 +71,21 @@ func main() {
 		log.Warn("OPENALEX_API_KEY not set: OpenAlex searches share the small keyless daily budget of this IP address")
 	}
 
-	h := server.Handler(tools.NewServer(deps), server.Options{Tokens: cfg.Tokens, PerMinute: cfg.RatePerMinute, Burst: cfg.RateBurst, Metrics: m, Log: log})
+	opts := server.Options{Tokens: cfg.Tokens, PerMinute: cfg.RatePerMinute, Burst: cfg.RateBurst, Metrics: m, Log: log}
+	if cfg.EnableZotero {
+		// A client of its own without a cache: Zotero answers are personal data and must never be served from the shared cache (every Zotero request also sets NoCache).
+		zc := upstream.New(upstream.Options{
+			UserAgent:   "dhbw-literature-mcp/" + version + " (mailto:" + cfg.ContactEmail + ")",
+			Timeout:     cfg.ZoteroTimeout,
+			Concurrency: cfg.ZoteroConcurrency,
+			Attempts:    cfg.UpstreamAttempts,
+			Metrics:     m,
+			Log:         log,
+		})
+		deps.Zotero = zotero.New(zc, "", 10*time.Minute)
+		opts.Zotero = tools.NewZoteroServer(deps)
+	}
+	h := server.Handler(tools.NewServer(deps), opts)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           h,

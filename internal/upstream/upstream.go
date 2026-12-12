@@ -2,6 +2,7 @@
 package upstream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,14 +29,21 @@ type Response struct {
 	Body   []byte
 }
 
-// Request is one GET.
+// Request is one HTTP request, a GET unless Method says otherwise.
 type Request struct {
-	// Upstream names the API for metrics, pacing and errors (openalex, crossref, doi, arxiv, semanticscholar).
+	// Upstream names the API for metrics, pacing and errors (openalex, crossref, doi, arxiv, semanticscholar, zotero).
 	Upstream string
-	URL      string
-	Accept   string
-	// Header is sent but not part of the cache key (API keys).
+	// Method is GET when empty; any other method is never cached and is retried like a GET, so it must be idempotent (Zotero's POST with a Zotero-Write-Token is).
+	Method string
+	URL    string
+	Accept string
+	// Body is sent with Method (e.g. POST), with ContentType.
+	Body        []byte
+	ContentType string
+	// Header is sent but not part of the cache key (API keys): an answer that depends on a header (personal data such as a Zotero library) must set NoCache.
 	Header http.Header
+	// NoCache keeps the answer out of the cache and does not look it up there: for personal data that must never be served to someone else.
+	NoCache bool
 	// OnHeader sees the headers of a fresh (not cached) answer.
 	OnHeader func(http.Header)
 }
@@ -45,6 +54,8 @@ type Error struct {
 	// Status is the last HTTP status, 0 for a network error.
 	Status int
 	Msg    string
+	// final marks an error that a retry cannot fix (a long Backoff).
+	final bool
 }
 
 func (e *Error) Error() string {
@@ -89,6 +100,9 @@ type Client struct {
 	cache  *cache.LRU[Response]
 	sem    chan struct{}
 	pacers map[string]*pacer
+	// backoff holds, per upstream, the time before which no request may be sent because a response said Backoff: <seconds> (Zotero, when its servers are overloaded).
+	backoffMu sync.Mutex
+	backoff   map[string]time.Time
 }
 
 // New makes a client with defaults for unset options (15 s, 8 at once, 3 attempts, 500 ms, 5 s).
@@ -119,11 +133,12 @@ func New(o Options) *Client {
 		tr = http.DefaultTransport
 	}
 	c := &Client{
-		opts:   o,
-		http:   &http.Client{Transport: tr, Timeout: o.Timeout},
-		cache:  cache.New[Response](o.CacheSize, o.CacheTTL),
-		sem:    make(chan struct{}, o.Concurrency),
-		pacers: map[string]*pacer{},
+		opts:    o,
+		http:    &http.Client{Transport: tr, Timeout: o.Timeout},
+		cache:   cache.New[Response](o.CacheSize, o.CacheTTL),
+		sem:     make(chan struct{}, o.Concurrency),
+		pacers:  map[string]*pacer{},
+		backoff: map[string]time.Time{},
 	}
 	for name, d := range o.MinInterval {
 		c.pacers[name] = &pacer{interval: d}
@@ -131,14 +146,20 @@ func New(o Options) *Client {
 	return c
 }
 
-// Get sends req, from the cache when it can.
+// Get sends req, from the cache when it can (only a GET without NoCache is cached).
 func (c *Client) Get(ctx context.Context, req Request) (Response, error) {
-	key := req.Accept + " " + req.URL
-	if res, ok := c.cache.Get(key); ok {
-		c.opts.Metrics.Cache.Inc(req.Upstream, "hit")
-		return res, nil
+	if req.Method == "" {
+		req.Method = http.MethodGet
 	}
-	c.opts.Metrics.Cache.Inc(req.Upstream, "miss")
+	cacheable := req.Method == http.MethodGet && !req.NoCache
+	key := req.Accept + " " + req.URL
+	if cacheable {
+		if res, ok := c.cache.Get(key); ok {
+			c.opts.Metrics.Cache.Inc(req.Upstream, "hit")
+			return res, nil
+		}
+		c.opts.Metrics.Cache.Inc(req.Upstream, "miss")
+	}
 	start := time.Now()
 	res, err := c.do(ctx, req)
 	c.opts.Metrics.UpstreamDuration.Observe(time.Since(start).Seconds(), req.Upstream)
@@ -147,7 +168,7 @@ func (c *Client) Get(ctx context.Context, req Request) (Response, error) {
 		c.opts.Log.Debugw("upstream request failed", "upstream", req.Upstream, "error", err, "ms", time.Since(start).Milliseconds())
 		return Response{}, err
 	}
-	if res.Status == http.StatusOK || res.Status == http.StatusNotFound {
+	if cacheable && (res.Status == http.StatusOK || res.Status == http.StatusNotFound) {
 		c.cache.Put(key, res)
 	}
 	return res, nil
@@ -179,7 +200,7 @@ func (c *Client) do(ctx context.Context, req Request) (Response, error) {
 		}
 		last = err
 		var ue *Error
-		retryable := errors.As(err, &ue) && (ue.Status == 0 || ue.Status == http.StatusTooManyRequests || ue.Status >= 500)
+		retryable := errors.As(err, &ue) && !ue.final && (ue.Status == 0 || ue.Status == http.StatusTooManyRequests || ue.Status >= 500)
 		if !retryable || attempt >= c.opts.Attempts || ctx.Err() != nil {
 			return Response{}, last
 		}
@@ -210,19 +231,33 @@ func (c *Client) once(ctx context.Context, req Request) (Response, time.Duration
 			return Response{}, 0, &Error{Upstream: req.Upstream, Msg: "cancelled: " + err.Error()}
 		}
 	}
+	if err := c.waitBackoff(ctx, req.Upstream); err != nil {
+		return Response{}, 0, err
+	}
 	select {
 	case c.sem <- struct{}{}:
 	case <-ctx.Done():
 		return Response{}, 0, &Error{Upstream: req.Upstream, Msg: "cancelled: " + ctx.Err().Error()}
 	}
 	defer func() { <-c.sem }()
-	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
+	method := req.Method
+	if method == "" {
+		method = http.MethodGet
+	}
+	var reqBody io.Reader
+	if req.Body != nil {
+		reqBody = bytes.NewReader(req.Body)
+	}
+	hr, err := http.NewRequestWithContext(ctx, method, req.URL, reqBody)
 	if err != nil {
 		return Response{}, 0, &Error{Upstream: req.Upstream, Msg: "invalid request"}
 	}
 	hr.Header.Set("User-Agent", c.opts.UserAgent)
 	if req.Accept != "" {
 		hr.Header.Set("Accept", req.Accept)
+	}
+	if req.ContentType != "" {
+		hr.Header.Set("Content-Type", req.ContentType)
 	}
 	for k, v := range req.Header {
 		hr.Header[k] = v
@@ -236,6 +271,9 @@ func (c *Client) once(ctx context.Context, req Request) (Response, time.Duration
 	if err != nil {
 		return Response{}, 0, &Error{Upstream: req.Upstream, Msg: "network error while reading: " + bareError(err)}
 	}
+	if b, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Backoff"))); err == nil && b > 0 {
+		c.setBackoff(req.Upstream, time.Duration(b)*time.Second)
+	}
 	if req.OnHeader != nil {
 		req.OnHeader(resp.Header)
 	}
@@ -246,6 +284,36 @@ func (c *Client) once(ctx context.Context, req Request) (Response, time.Duration
 		return Response{}, retryAfter(resp.Header.Get("Retry-After")), &Error{Upstream: req.Upstream, Status: resp.StatusCode, Msg: "server error"}
 	}
 	return Response{Status: resp.StatusCode, Body: body}, 0, nil
+}
+
+func (c *Client) setBackoff(upstream string, d time.Duration) {
+	c.backoffMu.Lock()
+	defer c.backoffMu.Unlock()
+	if until := time.Now().Add(d); until.After(c.backoff[upstream]) {
+		c.backoff[upstream] = until
+	}
+}
+
+// waitBackoff waits until the upstream's Backoff has passed if that is at most MaxRetryAfter away, and fails at once otherwise.
+func (c *Client) waitBackoff(ctx context.Context, upstream string) error {
+	c.backoffMu.Lock()
+	until := c.backoff[upstream]
+	c.backoffMu.Unlock()
+	d := time.Until(until)
+	if d <= 0 {
+		return nil
+	}
+	if d > c.opts.MaxRetryAfter {
+		return &Error{Upstream: upstream, Status: http.StatusServiceUnavailable, Msg: fmt.Sprintf("the service asked clients to pause, try again in %d s", int(d.Seconds()+0.999)), final: true}
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return &Error{Upstream: upstream, Msg: "cancelled: " + ctx.Err().Error()}
+	case <-t.C:
+	}
+	return nil
 }
 
 // bareError is the error without the URL that net/http puts in front of it.

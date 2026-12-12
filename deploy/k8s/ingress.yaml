@@ -1,4 +1,4 @@
-# Only /mcp is public; /metrics and /healthz stay inside the cluster. k3s ships Traefik as the ingress controller; cert-manager issues the certificate (adjust the ClusterIssuer name and the host).
+# Only /mcp and /mcp/zotero are public; /metrics and /healthz stay inside the cluster. k3s ships Traefik as the ingress controller; cert-manager issues the certificate (adjust the ClusterIssuer name and the host).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -16,6 +16,13 @@ spec:
       http:
         paths:
           - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: literature-mcp
+                port:
+                  name: http
+          - path: /mcp/zotero
             pathType: Exact
             backend:
               service:

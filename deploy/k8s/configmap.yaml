@@ -12,3 +12,5 @@ data:
   CACHE_TTL: "24h"
   CHECK_BIB_MAX_ENTRIES: "50"
   CHECK_BIB_TIMEOUT: "50s"
+  # Zotero tools on /mcp/zotero (each person sends their own Zotero API key per request).
+  ENABLE_ZOTERO: "true"

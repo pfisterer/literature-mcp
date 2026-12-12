@@ -17,46 +17,78 @@ import (
 	"github.com/pfisterer/literature-mcp/internal/tools"
 	"github.com/pfisterer/literature-mcp/internal/upstream"
 	"github.com/pfisterer/literature-mcp/internal/verify"
+	"github.com/pfisterer/literature-mcp/internal/zotero"
+	"go.uber.org/zap"
 )
 
 const token = "test-token-0123456789abcdef"
 
-type bearer struct{ tok string }
+type bearer struct {
+	tok    string
+	header http.Header
+}
 
 func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+b.tok)
+	for k, v := range b.header {
+		r.Header[k] = v
+	}
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// setup runs the real MCP server on the recorded upstream answers and connects an SDK client to it over Streamable HTTP.
-func setup(t *testing.T, perMinute int) (*mcp.ClientSession, *httptest.Server, *metrics.Metrics) {
+// env is the real handler on the recorded upstream answers.
+type env struct {
+	fx  *testutil.Server
+	srv *httptest.Server
+	m   *metrics.Metrics
+}
+
+// newEnv builds the handler with both MCP servers; log may be nil.
+func newEnv(t *testing.T, perMinute int, log *zap.SugaredLogger) *env {
 	t.Helper()
 	fx := testutil.NewServer(t, "../../testdata/upstream")
 	m := metrics.New()
-	c := upstream.New(upstream.Options{UserAgent: "test", Attempts: 1, CacheSize: 100, CacheTTL: time.Minute, Metrics: m})
+	// One client with a cache for all upstreams, Zotero included, so the tests show that Zotero answers bypass the cache.
+	c := upstream.New(upstream.Options{UserAgent: "test", Attempts: 1, CacheSize: 100, CacheTTL: time.Minute, Metrics: m, Log: log})
 	oa := &sources.OpenAlex{C: c, Base: fx.Base("openalex"), Mailto: "literature-mcp@example.org"}
 	cr := &sources.Crossref{C: c, Base: fx.Base("crossref"), Mailto: "literature-mcp@example.org"}
+	z := zotero.New(c, fx.Base("zotero"), time.Minute)
+	z.PageSize = 2
 	deps := tools.Deps{
 		OpenAlex: oa, Crossref: cr, DOIOrg: &sources.DOIOrg{C: c, Base: fx.Base("doi")},
 		Arxiv:           &sources.Arxiv{C: c, Base: fx.Base("arxiv")},
 		SemanticScholar: &sources.SemanticScholar{C: c, Base: fx.Base("s2")},
 		Verifier:        &verify.Verifier{Crossref: cr, OpenAlex: oa},
 		Bib:             verify.BibOptions{MaxEntries: 10, Timeout: 20 * time.Second},
-		Metrics:         m, Version: "test",
+		Zotero:          z,
+		Metrics:         m, Log: log, Version: "test",
 	}
-	h := server.Handler(tools.NewServer(deps), server.Options{Tokens: []server.Token{{Name: "test", Value: token}}, PerMinute: perMinute, Burst: 5, Metrics: m})
+	h := server.Handler(tools.NewServer(deps), server.Options{Tokens: []server.Token{{Name: "test", Value: token}}, PerMinute: perMinute, Burst: 5, Metrics: m, Log: log, Zotero: tools.NewZoteroServer(deps)})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
+	return &env{fx: fx, srv: srv, m: m}
+}
+
+// connect opens an SDK client session on path with the bearer token and the extra headers.
+func (e *env) connect(t *testing.T, path string, header http.Header) *mcp.ClientSession {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	transport := &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearer{token}}}
+	transport := &mcp.StreamableClientTransport{Endpoint: e.srv.URL + path, HTTPClient: &http.Client{Transport: bearer{token, header}}}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil).Connect(ctx, transport, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	return session, srv, m
+	return session
+}
+
+// setup runs the real MCP server on the recorded upstream answers and connects an SDK client to /mcp over Streamable HTTP.
+func setup(t *testing.T, perMinute int) (*mcp.ClientSession, *httptest.Server, *metrics.Metrics) {
+	t.Helper()
+	e := newEnv(t, perMinute, nil)
+	return e.connect(t, "/mcp", nil), e.srv, e.m
 }
 
 func call(t *testing.T, s *mcp.ClientSession, name string, args map[string]any, out any) *mcp.CallToolResult {

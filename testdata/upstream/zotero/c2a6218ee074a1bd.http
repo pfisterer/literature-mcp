@@ -1,0 +1,15 @@
+200 zotero/keys/current? (GET, key of user B; hand-written in the documented Web API v3 format)
+> Zotero-API-Version: 3
+{
+ "key": "BBBBBBBBBBBBBBBBBBBBBBB2",
+ "userID": 222222,
+ "username": "otheruser",
+ "displayName": "",
+ "access": {
+  "user": {
+   "library": true,
+   "files": true,
+   "notes": true
+  }
+ }
+}

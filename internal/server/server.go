@@ -1,4 +1,4 @@
-// Package server puts the MCP endpoint behind bearer tokens with a rate limit per token and serves /healthz and /metrics next to it.
+// Package server puts the MCP endpoints (/mcp and, if configured, /mcp/zotero) behind bearer tokens with a rate limit per token shared by both, and serves /healthz and /metrics next to them.
 package server
 
 import (
@@ -31,6 +31,8 @@ type Options struct {
 	Burst     int
 	// MaxBody bounds the size of one request to /mcp.
 	MaxBody int64
+	// Zotero, if set, is served on /mcp/zotero with the same tokens and limits.
+	Zotero  *mcp.Server
 	Metrics *metrics.Metrics
 	Log     *zap.SugaredLogger
 }
@@ -44,11 +46,18 @@ type client struct {
 // auth checks tokens and limits.
 type auth struct {
 	clients []*client
-	next    http.Handler
 	opts    Options
 }
 
-// Handler is the whole HTTP surface: POST/GET/DELETE /mcp (token required), GET /healthz and GET /metrics (no token; keep /metrics off the Ingress).
+// guarded is one endpoint behind auth.
+type guarded struct {
+	a    *auth
+	next http.Handler
+}
+
+func (g guarded) ServeHTTP(w http.ResponseWriter, r *http.Request) { g.a.serve(w, r, g.next) }
+
+// Handler is the whole HTTP surface: POST/GET/DELETE /mcp and /mcp/zotero (token required), GET /healthz and GET /metrics (no token; keep /metrics off the Ingress).
 func Handler(srv *mcp.Server, o Options) http.Handler {
 	if o.Metrics == nil {
 		o.Metrics = metrics.New()
@@ -59,8 +68,10 @@ func Handler(srv *mcp.Server, o Options) http.Handler {
 	if o.MaxBody <= 0 {
 		o.MaxBody = 1 << 20
 	}
-	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	a := &auth{next: mcpHandler, opts: o}
+	streamable := func(s *mcp.Server) http.Handler {
+		return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}
+	a := &auth{opts: o}
 	for _, t := range o.Tokens {
 		c := &client{name: t.Name, hash: sha256.Sum256([]byte(t.Value))}
 		if o.PerMinute > 0 {
@@ -69,7 +80,10 @@ func Handler(srv *mcp.Server, o Options) http.Handler {
 		a.clients = append(a.clients, c)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", a)
+	mux.Handle("/mcp", guarded{a, streamable(srv)})
+	if o.Zotero != nil {
+		mux.Handle("/mcp/zotero", guarded{a, streamable(o.Zotero)})
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.Handle("GET /metrics", o.Metrics)
 	return mux
@@ -93,7 +107,7 @@ func jsonError(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
 }
 
-func (a *auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (a *auth) serve(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	h := r.Header.Get("Authorization")
 	token, ok := strings.CutPrefix(h, "Bearer ")
 	if !ok {
@@ -121,5 +135,5 @@ func (a *auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, a.opts.MaxBody)
-	a.next.ServeHTTP(w, r)
+	next.ServeHTTP(w, r)
 }

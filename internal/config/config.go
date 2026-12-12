@@ -32,6 +32,10 @@ type Config struct {
 	// EnableArxiv and EnableSemanticScholar offer these sources in search_literature (ENABLE_ARXIV, ENABLE_SEMANTIC_SCHOLAR, default true).
 	EnableArxiv           bool
 	EnableSemanticScholar bool
+	// EnableZotero serves the Zotero tools on /mcp/zotero (ENABLE_ZOTERO, default true); ZoteroTimeout (ZOTERO_TIMEOUT, 30s) and ZoteroConcurrency (ZOTERO_CONCURRENCY, 4: Zotero asks for at most 4 concurrent requests) configure its own upstream client, which has no cache.
+	EnableZotero      bool
+	ZoteroTimeout     time.Duration
+	ZoteroConcurrency int
 	// Upstream requests: UPSTREAM_TIMEOUT per attempt (15s), UPSTREAM_CONCURRENCY at once (8), UPSTREAM_ATTEMPTS (3).
 	UpstreamTimeout     time.Duration
 	UpstreamConcurrency int
@@ -62,6 +66,8 @@ func Load() (Config, error) {
 		SemanticScholarAPIKey: envconf.String("SEMANTIC_SCHOLAR_API_KEY", ""),
 		EnableArxiv:           envconf.Bool("ENABLE_ARXIV", true),
 		EnableSemanticScholar: envconf.Bool("ENABLE_SEMANTIC_SCHOLAR", true),
+		EnableZotero:          envconf.Bool("ENABLE_ZOTERO", true),
+		ZoteroConcurrency:     envconf.Int("ZOTERO_CONCURRENCY", 4),
 		UpstreamConcurrency:   envconf.Int("UPSTREAM_CONCURRENCY", 8),
 		UpstreamAttempts:      envconf.Int("UPSTREAM_ATTEMPTS", 3),
 		CacheSize:             envconf.Int("CACHE_SIZE", 10000),
@@ -71,6 +77,9 @@ func Load() (Config, error) {
 	var errs []error
 	var err error
 	if c.UpstreamTimeout, err = duration("UPSTREAM_TIMEOUT", 15*time.Second); err != nil {
+		errs = append(errs, err)
+	}
+	if c.ZoteroTimeout, err = duration("ZOTERO_TIMEOUT", 30*time.Second); err != nil {
 		errs = append(errs, err)
 	}
 	if c.CacheTTL, err = duration("CACHE_TTL", 24*time.Hour); err != nil {
@@ -87,8 +96,8 @@ func Load() (Config, error) {
 	} else if a, err := mail.ParseAddress(c.ContactEmail); err != nil || a.Address != c.ContactEmail {
 		errs = append(errs, fmt.Errorf("CONTACT_EMAIL is not a plain e-mail address"))
 	}
-	if c.BibMaxEntries < 1 || c.BibConcurrency < 1 || c.UpstreamConcurrency < 1 || c.UpstreamAttempts < 1 {
-		errs = append(errs, errors.New("CHECK_BIB_MAX_ENTRIES, CHECK_BIB_CONCURRENCY, UPSTREAM_CONCURRENCY and UPSTREAM_ATTEMPTS must be at least 1"))
+	if c.BibMaxEntries < 1 || c.BibConcurrency < 1 || c.UpstreamConcurrency < 1 || c.UpstreamAttempts < 1 || c.ZoteroConcurrency < 1 {
+		errs = append(errs, errors.New("CHECK_BIB_MAX_ENTRIES, CHECK_BIB_CONCURRENCY, UPSTREAM_CONCURRENCY, UPSTREAM_ATTEMPTS and ZOTERO_CONCURRENCY must be at least 1"))
 	}
 	return c, errors.Join(errs...)
 }
@@ -143,7 +152,7 @@ func (c Config) LogFields() []any {
 	return []any{
 		"listen", c.ListenAddr, "clients", names, "rate_per_minute", c.RatePerMinute, "rate_burst", c.RateBurst,
 		"openalex_key", c.OpenAlexAPIKey != "", "semantic_scholar_key", c.SemanticScholarAPIKey != "",
-		"arxiv", c.EnableArxiv, "semantic_scholar", c.EnableSemanticScholar,
+		"arxiv", c.EnableArxiv, "semantic_scholar", c.EnableSemanticScholar, "zotero", c.EnableZotero,
 		"upstream_timeout", c.UpstreamTimeout.String(), "upstream_concurrency", c.UpstreamConcurrency, "cache_size", c.CacheSize, "cache_ttl", c.CacheTTL.String(),
 		"check_bib_max_entries", c.BibMaxEntries, "check_bib_timeout", c.BibTimeout.String(),
 	}
