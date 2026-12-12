@@ -238,7 +238,7 @@ func TestZotero_AddByDOI(t *testing.T) {
 		}
 	}
 	call(t, a, "zotero_add_by_doi", map[string]any{"doi": "10.48550/arXiv.1706.03762", "collection": "chapter 2", "tags": []string{"transformer"}}, &out)
-	if out.Status != "added" || out.Item.Key != "NEWK2345" || out.Item.ItemType != "conferencePaper" || strings.Join(out.Item.Collections, ",") != "Chapter 2" {
+	if out.Status != "added" || out.Item.Key != "NEWK2345" || out.Item.ItemType != "preprint" || out.Item.Venue != "arXiv" || strings.Join(out.Item.Collections, ",") != "Chapter 2" {
 		t.Errorf("added = %+v", out)
 	}
 	var post *struct {
@@ -265,7 +265,7 @@ func TestZotero_AddByDOI(t *testing.T) {
 	}
 	it := items[0]
 	cr, _ := json.Marshal(it["creators"])
-	if it["itemType"] != "conferencePaper" || it["title"] != "Attention Is All You Need" || it["DOI"] != "10.48550/arxiv.1706.03762" || fmt.Sprint(it["collections"]) != "[COLL0002]" || !strings.Contains(string(cr), `"lastName":"Vaswani"`) || it["libraryCatalog"] != "OpenAlex" {
+	if it["itemType"] != "preprint" || it["repository"] != "arXiv" || it["archiveID"] != "arXiv:1706.03762" || it["url"] != "https://arxiv.org/abs/1706.03762" || it["pages"] != nil || it["title"] != "Attention Is All You Need" || it["DOI"] != "10.48550/arxiv.1706.03762" || fmt.Sprint(it["collections"]) != "[COLL0002]" || !strings.Contains(string(cr), `"lastName":"Vaswani"`) || it["libraryCatalog"] != "OpenAlex" {
 		t.Errorf("posted item = %v", it)
 	}
 }

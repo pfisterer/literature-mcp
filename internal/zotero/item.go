@@ -183,6 +183,14 @@ func ItemFromWork(w sources.Work, collections, tags []string) map[string]any {
 			typ = "preprint"
 		}
 	}
+	// An arXiv DOI (DataCite, 10.48550/arXiv.<id>) names the preprint: OpenAlex merges it with the published version and reports that version's venue, volume and pages, which do not belong to the arXiv DOI. So it becomes a preprint in the repository arXiv, without them.
+	if id, ok := strings.CutPrefix(strings.ToLower(w.DOI), "10.48550/arxiv."); ok && id != "" {
+		typ = "preprint"
+		if w.ArxivID == "" {
+			w.ArxivID = id
+		}
+		w.Venue, w.Volume, w.Issue, w.Pages, w.URL = "arXiv", "", "", "", "https://arxiv.org/abs/"+w.ArxivID
+	}
 	it := map[string]any{"itemType": typ, "title": w.Title}
 	set := func(k, v string) {
 		if v = strings.TrimSpace(v); v != "" {

@@ -1,4 +1,4 @@
-200 zotero/users/111111/items/top?itemType=-attachment&limit=25&q=10.1145/3065386&qmode=everything (GET, key of user A; hand-written in the documented Web API v3 format)
+200 zotero/users/111111/items/top?itemType=-attachment&limit=50&q=ImageNet+classification+with+deep+convolutional+neural+networks&qmode=titleCreatorYear (GET, key of user A; hand-written in the documented Web API v3 format)
 > Total-Results: 1
 > Last-Modified-Version: 120
 > Zotero-API-Version: 3

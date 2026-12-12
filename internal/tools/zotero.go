@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pfisterer/literature-mcp/internal/metrics"
 	"github.com/pfisterer/literature-mcp/internal/sources"
+	"github.com/pfisterer/literature-mcp/internal/textmatch"
 	"github.com/pfisterer/literature-mcp/internal/verify"
 	"github.com/pfisterer/literature-mcp/internal/zotero"
 	"go.uber.org/zap"
@@ -381,26 +383,6 @@ func (t *toolset) zAdd(ctx context.Context, in zAddIn) (zAddOut, error) {
 			return zAddOut{}, err
 		}
 	}
-	found, _, err := t.d.Zotero.Items(ctx, lib, zotero.Query{Q: doi, Everything: true, Limit: 25})
-	if err != nil {
-		return zAddOut{}, err
-	}
-	for _, it := range found {
-		if it.DOI == doi {
-			if cols == nil && len(it.CollectionKeys) > 0 {
-				if cols, err = t.d.Zotero.Collections(ctx, lib); err != nil {
-					return zAddOut{}, err
-				}
-			}
-			items := []zotero.Item{it}
-			zotero.NameCollections(items, cols)
-			note := "This DOI is already in the library; nothing was added."
-			if col.Key != "" && !slices.Contains(it.CollectionKeys, col.Key) {
-				note += " It is not in the collection " + col.Name + "; add it there in Zotero if wanted."
-			}
-			return zAddOut{Status: "already_in_library", Item: items[0], Note: note}, nil
-		}
-	}
 	var w *sources.Work
 	if t.d.Crossref != nil {
 		if w, err = t.d.Crossref.Work(ctx, doi); err != nil {
@@ -415,6 +397,27 @@ func (t *toolset) zAdd(ctx context.Context, in zAddIn) (zAddOut, error) {
 	if w == nil || w.Title == "" {
 		return zAddOut{}, fmt.Errorf("DOI %s was found neither in Crossref nor in OpenAlex, so there is no metadata to add", doi)
 	}
+	// Zotero's quick search does not look into the DOI field, so the library is searched by the work's title and the hits are compared by DOI (or, for an item without DOI, by title and year).
+	found, _, err := t.d.Zotero.Items(ctx, lib, zotero.Query{Q: titleQuery(w.Title), Limit: 50})
+	if err != nil {
+		return zAddOut{}, err
+	}
+	for _, it := range found {
+		if sameWork(it, doi, w) {
+			if cols == nil && len(it.CollectionKeys) > 0 {
+				if cols, err = t.d.Zotero.Collections(ctx, lib); err != nil {
+					return zAddOut{}, err
+				}
+			}
+			items := []zotero.Item{it}
+			zotero.NameCollections(items, cols)
+			note := "This work is already in the library; nothing was added."
+			if col.Key != "" && !slices.Contains(it.CollectionKeys, col.Key) {
+				note += " It is not in the collection " + col.Name + "; add it there in Zotero if wanted."
+			}
+			return zAddOut{Status: "already_in_library", Item: items[0], Note: note}, nil
+		}
+	}
 	var colKeys []string
 	if col.Key != "" {
 		colKeys = []string{col.Key}
@@ -424,7 +427,15 @@ func (t *toolset) zAdd(ctx context.Context, in zAddIn) (zAddOut, error) {
 	if err != nil {
 		return zAddOut{}, err
 	}
-	out := zAddOut{Status: "added", Item: zotero.Item{Key: key, Title: w.Title, Authors: sources.ShortAuthors(w.Authors, 5), Year: w.Year, ItemType: item["itemType"].(string), Venue: w.Venue, Volume: w.Volume, Issue: w.Issue, Pages: w.Pages, DOI: doi}}
+	field := func(names ...string) string {
+		for _, n := range names {
+			if v, ok := item[n].(string); ok && v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	out := zAddOut{Status: "added", Item: zotero.Item{Key: key, Title: w.Title, Authors: sources.ShortAuthors(w.Authors, 5), Year: w.Year, ItemType: item["itemType"].(string), Venue: field("publicationTitle", "proceedingsTitle", "bookTitle", "repository", "university", "institution"), Volume: field("volume"), Issue: field("issue"), Pages: field("pages"), DOI: doi}}
 	for _, tg := range in.Tags {
 		if tg = strings.TrimSpace(tg); tg != "" {
 			out.Item.Tags = append(out.Item.Tags, tg)
@@ -435,4 +446,24 @@ func (t *toolset) zAdd(ctx context.Context, in zAddIn) (zAddOut, error) {
 	}
 	out.Note = "Added to the user library with metadata from " + w.Source + "; check it in Zotero (e.g. full first names, publisher)."
 	return out, nil
+}
+
+// titleQuery is the start of a title for Zotero's quick search, which joins words with AND: at most eight words, without punctuation that could keep a word from matching.
+func titleQuery(title string) string {
+	words := strings.FieldsFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	if len(words) > 8 {
+		words = words[:8]
+	}
+	return strings.Join(words, " ")
+}
+
+// sameWork tells whether a library item is the work being added: the same DOI, or, when the item has no DOI, the same title (folded) and a year at most one off.
+func sameWork(it zotero.Item, doi string, w *sources.Work) bool {
+	if d := sources.NormalizeDOI(it.DOI); d != "" {
+		return strings.EqualFold(d, doi)
+	}
+	if textmatch.Fold(it.Title) != textmatch.Fold(w.Title) {
+		return false
+	}
+	return it.Year == 0 || w.Year == 0 || (it.Year-w.Year <= 1 && w.Year-it.Year <= 1)
 }
